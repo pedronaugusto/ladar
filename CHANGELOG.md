@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Zig 0.17.1 (`minimum_zig_version`), the family's Zig.
+
 ## [0.1.1] - 2026-11-27
 
 ### Changed
