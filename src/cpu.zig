@@ -60,7 +60,7 @@ pub const Set = std.EnumSet(Feature);
 /// The features the target guarantees at compile time.
 pub const guaranteed: Set = blk: {
     var set: Set = .empty;
-    const cpu = builtin.cpu;
+    const cpu = builtin.target.cpu;
     switch (cpu.arch) {
         .aarch64 => {
             if (cpu.has(.aarch64, .crc)) set.insert(.arm_crc);
@@ -123,9 +123,9 @@ pub fn features() Set {
 /// Whether `feature` can be found at run time on this target, and a kernel
 /// that needs it entered from code built without it.
 fn detectable(feature: Feature) bool {
-    return switch (builtin.cpu.arch) {
+    return switch (builtin.target.cpu.arch) {
         .aarch64 => switch (feature) {
-            .arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod => switch (builtin.os.tag) {
+            .arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod => switch (builtin.target.os.tag) {
                 .macos, .ios, .tvos, .watchos, .visionos, .linux, .windows => true,
                 else => false,
             },
@@ -151,7 +151,7 @@ fn detectable(feature: Feature) bool {
 
 fn detect() Set {
     var set = guaranteed;
-    switch (builtin.cpu.arch) {
+    switch (builtin.target.cpu.arch) {
         .aarch64 => detectArm(&set),
         .x86_64 => detectX86(&set),
         else => {},
@@ -165,7 +165,7 @@ fn detect() Set {
 }
 
 fn detectArm(set: *Set) void {
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .macos, .ios, .tvos, .watchos, .visionos => {
             const names = [_]struct { [:0]const u8, Feature }{
                 .{ "hw.optional.armv8_crc32", .arm_crc },
@@ -196,7 +196,7 @@ fn detectArm(set: *Set) void {
 }
 
 fn detectX86(set: *Set) void {
-    if (builtin.cpu.arch != .x86_64) return;
+    if (builtin.target.cpu.arch != .x86_64) return;
     const max_leaf = system.cpuid(0, 0)[0];
     const leaf1 = system.cpuid(1, 0);
     const leaf7 = if (max_leaf >= 7) system.cpuid(7, 0) else [4]u32{ 0, 0, 0, 0 };
@@ -270,13 +270,13 @@ test "a feature is had only where it is available, and the guaranteed ones alway
         if (comptime !available(f)) try std.testing.expect(!has(f) and !set.contains(f));
         // Each feature belongs to one architecture: on any other it is never available.
         const arm = comptime std.mem.startsWith(u8, @tagName(f), "arm_");
-        if (comptime (arm and builtin.cpu.arch != .aarch64) or (!arm and builtin.cpu.arch != .x86_64)) try std.testing.expect(!available(f));
+        if (comptime (arm and builtin.target.cpu.arch != .aarch64) or (!arm and builtin.target.cpu.arch != .x86_64)) try std.testing.expect(!available(f));
     }
 }
 
 test "on this machine, what the operating system reports agrees with the features" {
     // Apple silicon has every AArch64 feature listed; Darwin's sysctl says so.
-    if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .macos) {
+    if (builtin.target.cpu.arch == .aarch64 and builtin.target.os.tag == .macos) {
         inline for (.{ Feature.arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod }) |f| try std.testing.expect(has(f));
     }
 }
