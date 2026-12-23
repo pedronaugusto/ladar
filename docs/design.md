@@ -70,8 +70,9 @@ under the other backend they are had only where the target guarantees AVX2, so e
 - The detected set holds the guaranteed one, is stable across calls, and agrees with `has` for every feature; a
   feature not available on the target is never had; each feature belongs to one architecture.
 - On Apple silicon, every listed AArch64 feature is reported (Darwin's sysctl says so).
-- On Linux, the `AT_HWCAP` word ladar reads is the one `/proc/self/auxv` shows, in a build that links libc and in one
-  that does not; on AArch64 every feature that word names is reported.
+- On AArch64 Linux, the `AT_HWCAP` word ladar reads is the one `/proc/self/auxv` shows and every feature it names is
+  reported, in a build that links libc and in one that does not. On any other Linux, where ladar does not use the word
+  and glibc may give one of its own, it is not zero where the kernel's is not.
 - On Windows, every processor feature is reported as kernel32's `IsProcessorFeaturePresent` reports it, those numbered
   64 and above included.
 - Decoding agrees with the README's table on 20,000 seeded words each for CPUID and `AT_HWCAP`, every x86 row reached;

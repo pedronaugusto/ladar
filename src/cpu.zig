@@ -281,7 +281,7 @@ test "on this machine, what the operating system reports agrees with the feature
     }
 }
 
-test "on Linux, the AT_HWCAP word is the one the kernel gave the process, with libc and without" {
+test "on Linux, the AT_HWCAP word is had where the kernel gave the process one, and on AArch64 is that word, with libc and without" {
     if (builtin.target.os.tag == .linux) {
         // The vector as the kernel shows it: pairs of words, a kind and its value.
         var buffer: [4096]u8 = undefined;
@@ -293,8 +293,12 @@ test "on Linux, the AT_HWCAP word is the one the kernel gave the process, with l
         while (at + 2 * word <= vector.len) : (at += 2 * word) {
             if (std.mem.readInt(usize, vector[at..][0..word], endian) == std.elf.AT.HWCAP) given = std.mem.readInt(usize, vector[at + word ..][0..word], endian);
         }
-        try std.testing.expectEqual(given, system.hwcap());
-        if (builtin.target.cpu.arch == .aarch64) try std.testing.expect(features().supersetOf(decodeHwcap(given)));
+        // On x86-64, where ladar asks CPUID instead, glibc's getauxval gives a word of its own for this kind.
+        try std.testing.expectEqual(given != 0, system.hwcap() != 0);
+        if (builtin.target.cpu.arch == .aarch64) {
+            try std.testing.expectEqual(given, system.hwcap());
+            try std.testing.expect(features().supersetOf(decodeHwcap(given)));
+        }
     }
 }
 
