@@ -48,7 +48,10 @@ pub fn hwcap() usize {
     return if (builtin.link_libc) std.c.getauxval(std.elf.AT.HWCAP) else std.os.linux.getauxval(std.elf.AT.HWCAP);
 }
 
-/// Whether Windows reports the processor feature `feature`.
+/// Whether Windows reports the processor feature `feature`. The system's own function is asked:
+/// std's of the same name reads a table of the first 64 features, and FEAT_SHA3's number is 64.
 pub fn processorFeature(feature: std.os.windows.PF) bool {
-    return std.os.windows.IsProcessorFeaturePresent(feature);
+    return IsProcessorFeaturePresent(feature).toBool();
 }
+
+extern "kernel32" fn IsProcessorFeaturePresent(feature: std.os.windows.PF) callconv(.winapi) std.os.windows.BOOL;

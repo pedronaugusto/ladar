@@ -10,6 +10,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 - A program that links libc on AArch64 Linux detects its CPU's features: `AT_HWCAP` is read with libc's `getauxval`
   there, and with std's where libc is not linked. The tests run both ways on Linux.
+- `arm_sha3` is detected on Windows: ladar asks kernel32's `IsProcessorFeaturePresent`, which answers for every
+  feature number, `ARM_SHA3_INSTRUCTIONS_AVAILABLE`'s 64 included.
 
 ## [0.1.2] - 2026-12-20
 

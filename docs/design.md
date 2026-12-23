@@ -37,7 +37,8 @@ A closed list per architecture; NEON and SSE2 are their architectures' baselines
 - **AArch64**: `arm_crc`, `arm_pmull`, `arm_aes`, `arm_sha1`, `arm_sha2`, `arm_sha3`, `arm_dotprod`. Darwin:
   `sysctlbyname` (`hw.optional.armv8_crc32`, `hw.optional.arm.FEAT_*`). Linux: `getauxval(AT_HWCAP)`, bits 7, 4, 3,
   5, 6, 17, 20 (asm/hwcap.h), libc's `getauxval` in a program that links libc and std's in one that does not.
-  Windows: `IsProcessorFeaturePresent`, whose one cryptographic flag gives AES, PMULL, SHA-1 and SHA-256 together.
+  Windows: kernel32's `IsProcessorFeaturePresent`, whose one cryptographic flag gives AES, PMULL, SHA-1 and SHA-256
+  together; std's function of that name knows only the features numbered below 64, and FEAT_SHA3's number is 64.
   Any other operating system: the target's guarantees only, no run-time check.
 - **x86-64**: `x86_ssse3`, `x86_sse42`, `x86_pclmul` (with SSE4.1), `x86_aes`, `x86_avx2`, `x86_vpclmul`,
   `x86_bmi2_adx`, `x86_sha`, from CPUID on every operating system. Leaf 7 is read only where leaf 0 says it exists;
@@ -71,6 +72,8 @@ under the other backend they are had only where the target guarantees AVX2, so e
 - On Apple silicon, every listed AArch64 feature is reported (Darwin's sysctl says so).
 - On Linux, the `AT_HWCAP` word ladar reads is the one `/proc/self/auxv` shows, in a build that links libc and in one
   that does not; on AArch64 every feature that word names is reported.
+- On Windows, every processor feature is reported as kernel32's `IsProcessorFeaturePresent` reports it, those numbered
+  64 and above included.
 - Decoding agrees with the README's table on 20,000 seeded words each for CPUID and `AT_HWCAP`, every x86 row reached;
   real CPUID words of an AVX2 part decode with and without the operating system saving YMM state.
 - The same properties are a fuzz target under `bay test --fuzz`; the release tier runs them with safety on and the

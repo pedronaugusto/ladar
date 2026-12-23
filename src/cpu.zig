@@ -298,6 +298,20 @@ test "on Linux, the AT_HWCAP word is the one the kernel gave the process, with l
     }
 }
 
+test "on Windows, a processor feature is had where the system's own function reports it, whatever its number" {
+    if (builtin.target.os.tag == .windows) {
+        const windows = std.os.windows;
+        const kernel32 = struct {
+            extern "kernel32" fn IsProcessorFeaturePresent(feature: windows.PF) callconv(.winapi) windows.BOOL;
+        };
+        for (std.enums.values(windows.PF)) |feature| try std.testing.expectEqual(kernel32.IsProcessorFeaturePresent(feature).toBool(), system.processorFeature(feature));
+        if (builtin.target.cpu.arch == .aarch64) {
+            const reported = kernel32.IsProcessorFeaturePresent(.ARM_SHA3_INSTRUCTIONS_AVAILABLE).toBool();
+            try std.testing.expectEqual(reported or comptime guaranteed.contains(.arm_sha3), has(.arm_sha3));
+        }
+    }
+}
+
 /// The README's table for x86-64, as words: a feature is had exactly where
 /// every bit it names is set (leaf 7's only where the leaf exists), and an
 /// AVX one only with OSXSAVE and XCR0's SSE and AVX bits.
