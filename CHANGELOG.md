@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A program that links libc on AArch64 Linux detects its CPU's features: `AT_HWCAP` is read with libc's `getauxval`
+  there, and with std's where libc is not linked. The tests run both ways on Linux.
+
 ## [0.1.2] - 2026-12-20
 
 ### Changed

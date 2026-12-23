@@ -14,6 +14,19 @@ fn ladarModule(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, o
     return module;
 }
 
+/// The tests' root, with shakedown from the development graph alone.
+fn testModule(b: *std.Build, p: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = p.path("src/cpu.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "aegis", .module = p.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
+            .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown") },
+        },
+    });
+}
+
 /// ladar's development: its tests and checks under preflight's gate. Run through bay.
 pub fn dev(b: *std.Build, tools: type) void {
     const target = b.standardTargetOptions(.{});
@@ -22,23 +35,19 @@ pub fn dev(b: *std.Build, tools: type) void {
     const package = b.dependency("ladar", .{ .target = target, .optimize = optimize });
     const p = package.builder;
     const filters = if (test_filter) |filter| &.{filter} else &.{};
-    const tests = b.addTest(.{
-        .name = "ladar-tests",
-        .filters = filters,
-        .root_module = b.createModule(.{
-            .root_source_file = p.path("src/cpu.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "aegis", .module = p.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
-                .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown") },
-            },
-        }),
-    });
+    const tests = b.addTest(.{ .name = "ladar-tests", .filters = filters, .root_module = testModule(b, p, target, optimize) });
     const check = b.step("check", "Compile the tests without running them");
     const test_step = b.step("test", "Run the tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
     check.dependOn(&tests.step);
+    // On Linux libc holds the auxiliary vector of a program that links it, and std's start code
+    // that of one that does not, so the tests run both ways.
+    if (target.result.os.tag == .linux) {
+        const with_libc = b.addTest(.{ .name = "ladar-libc-tests", .filters = filters, .root_module = testModule(b, p, target, optimize) });
+        with_libc.root_module.link_libc = true;
+        test_step.dependOn(&b.addRunArtifact(with_libc).step);
+        check.dependOn(&with_libc.step);
+    }
     // The README's examples, run as part of the tests.
     const example = b.addExecutable(.{
         .name = "usage",

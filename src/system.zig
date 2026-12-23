@@ -3,6 +3,7 @@
 //! Nothing here decides what a feature is; `cpu.zig` reads the answers. glint's P007 seam is
 //! this file alone (glint.json).
 const std = @import("std");
+const builtin = @import("builtin");
 
 /// CPUID's four registers (EAX, EBX, ECX, EDX) for `leaf` and `subleaf`. The caller asks only for
 /// a leaf at most leaf 0's EAX, the highest the processor defines.
@@ -41,9 +42,10 @@ pub fn sysctlFlag(name: [:0]const u8) bool {
     return std.c.sysctlbyname(name, &value, &len, null, 0) == 0 and value != 0;
 }
 
-/// Linux's AT_HWCAP word from the auxiliary vector the kernel gave the process.
+/// Linux's AT_HWCAP word from the auxiliary vector the kernel gave the process. Whoever starts
+/// the program holds the vector: libc where it is linked, std's own start code where it is not.
 pub fn hwcap() usize {
-    return std.os.linux.getauxval(std.elf.AT.HWCAP);
+    return if (builtin.link_libc) std.c.getauxval(std.elf.AT.HWCAP) else std.os.linux.getauxval(std.elf.AT.HWCAP);
 }
 
 /// Whether Windows reports the processor feature `feature`.

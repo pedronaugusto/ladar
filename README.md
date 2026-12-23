@@ -91,9 +91,9 @@ gives it), never detected by the user itself.
 
 `bay test` runs the units: the detected set against the target's guarantees and the operating system's report on
 the machine that runs them, and the decoding of CPUID's words and Linux's `AT_HWCAP` against the table above on any
-words (a seeded property everywhere, so x86-64 decoding is tested on AArch64 too). `bay test --fuzz` searches the
-decoding further under Zig's fuzzer, and the release tier runs it with safety on and the detection cell under
-ThreadSanitizer.
+words (a seeded property everywhere, so x86-64 decoding is tested on AArch64 too). On Linux they run twice, with libc
+linked and without it. `bay test --fuzz` searches the decoding further under Zig's fuzzer, and the release tier runs
+it with safety on and the detection cell under ThreadSanitizer.
 [shakedown](https://github.com/pedronaugusto/shakedown) is a dev dependency only, for that tier's allocator.
 
 ## Status
