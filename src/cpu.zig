@@ -93,18 +93,37 @@ const Detection = enum(u32) { pending = 0, _ };
 var detected: aegis.Atomic(Detection) = .init(.pending);
 const done: u32 = 1 << 31;
 
-/// Whether this CPU has `feature`.
-pub fn has(comptime feature: Feature) bool {
-    if (comptime guaranteed.contains(feature)) return true;
-    if (comptime !detectable(feature)) return false;
-    return features().contains(feature);
+/// How the answer for a feature is come by on this target.
+const Answer = enum { guaranteed, detected, absent };
+
+/// Each feature's, by its number: settled once, so that asking costs a caller's
+/// comptime evaluation nothing but the call.
+const answers: [std.enums.values(Feature).len]Answer = blk: {
+    var all: [std.enums.values(Feature).len]Answer = undefined;
+    for (std.enums.values(Feature)) |f| {
+        all[@backingInt(f)] = if (guaranteed.contains(f)) .guaranteed else if (detectable(f)) .detected else .absent;
+    }
+    break :blk all;
+};
+
+/// Whether this CPU has `feature`. Inline, so that where the target settles the
+/// answer it is comptime-known to the caller: `if (ladar.has(f)) return kernel();`
+/// analyses the kernel only where the CPU may have `f`, and what stands in for
+/// it only where the CPU may not.
+pub inline fn has(comptime feature: Feature) bool {
+    return switch (comptime answers[@backingInt(feature)]) {
+        .guaranteed => true,
+        .absent => false,
+        .detected => features().contains(feature),
+    };
 }
 
 /// Whether `feature` can be had on this target at all: guaranteed, or found
 /// at run time and a kernel that needs it entered from code built without
-/// it. A user builds a kernel module for a feature only where this holds.
-pub fn available(comptime feature: Feature) bool {
-    return comptime guaranteed.contains(feature) or detectable(feature);
+/// it. Comptime-known to the caller. A user builds a kernel module for a
+/// feature only where this holds.
+pub inline fn available(comptime feature: Feature) bool {
+    return comptime answers[@backingInt(feature)] != .absent;
 }
 
 /// Every feature this CPU has that its kernels can use.
@@ -272,6 +291,22 @@ test "a feature is had only where it is available, and the guaranteed ones alway
         const arm = comptime std.mem.startsWith(u8, @tagName(f), "arm_");
         if (comptime (arm and builtin.target.cpu.arch != .aarch64) or (!arm and builtin.target.cpu.arch != .x86_64)) try std.testing.expect(!available(f));
     }
+}
+
+test "what the target settles is comptime-known to the caller: a kernel for a feature it cannot have is never analysed, nor what stands in for one it guarantees" {
+    // A branch the compiler analyses is a compile error here.
+    inline for (comptime std.enums.values(Feature)) |f| {
+        if (!available(f)) {
+            if (has(f)) @compileError("a kernel for " ++ @tagName(f) ++ " is analysed where it cannot run");
+        }
+        if (comptime guaranteed.contains(f)) {
+            if (!available(f)) @compileError(@tagName(f) ++ " is guaranteed, and asked for at run time");
+            if (!has(f)) @compileError("a stand-in for " ++ @tagName(f) ++ " is analysed where the target guarantees it");
+        }
+    }
+    // One architecture's features are never another's, so on every target some branch above was tried.
+    const absent: Feature = if (builtin.target.cpu.arch == .x86_64) .arm_crc else .x86_avx2;
+    if (has(absent)) @compileError("a kernel of another architecture is analysed");
 }
 
 test "on this machine, what the operating system reports agrees with the features" {

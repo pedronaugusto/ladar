@@ -19,7 +19,8 @@ XGETBV, `sysctlbyname`, `getauxval`, `IsProcessorFeaturePresent`), and decides n
 - `Feature`, `Set` (an `EnumSet`); `guaranteed`, the target's set at compile time, from `builtin.cpu`.
 - `has(comptime f)`: comptime-true where guaranteed (no load, no check: the caller enters the kernel directly);
   comptime-false where neither guaranteed nor detectable (the kernel is never referenced, so it need not even be
-  built); else the detected answer.
+  built); else the detected answer. It is an inline function: only from one does a comptime-known answer reach the
+  caller's branch.
 - `available(comptime f)`: guaranteed or detectable on this target, so a user knows at compile time whether to build
   a kernel module at all.
 - `features()`: the whole detected set.

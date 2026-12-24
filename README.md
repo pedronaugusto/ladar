@@ -24,9 +24,7 @@ const ladar = @import("ladar");
 fn sum(bytes: []const u8) u32 {
     // The wide kernel is referenced only where the target can have AVX2 at all,
     // and entered only where this CPU has it; anywhere else, the portable one.
-    if (comptime ladar.available(.x86_avx2)) {
-        if (ladar.has(.x86_avx2)) return sumWide(bytes);
-    }
+    if (ladar.has(.x86_avx2)) return sumWide(bytes);
     return sumPortable(bytes);
 }
 ```

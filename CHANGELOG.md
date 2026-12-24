@@ -12,6 +12,9 @@ follow [Semantic Versioning](https://semver.org/).
   there, and with std's where libc is not linked. The tests run both ways on Linux.
 - `arm_sha3` is detected on Windows: ladar asks kernel32's `IsProcessorFeaturePresent`, which answers for every
   feature number, `ARM_SHA3_INSTRUCTIONS_AVAILABLE`'s 64 included.
+- `has` and `available` are comptime-known to their caller wherever the target settles them, as the README says: in
+  `if (ladar.has(f)) return kernel();` the kernel is not analysed on a target that cannot have `f`, and needs no
+  `comptime ladar.available(f)` around it. Both are inline functions now.
 
 ## [0.1.2] - 2026-12-20
 
