@@ -16,7 +16,7 @@ One module, `ladar`, root `src/cpu.zig`, importing aegis alone (for `Atomic`). E
 so a process has one detection cell. `src/system.zig` holds the raw questions, each one call past std (CPUID,
 XGETBV, `sysctlbyname`, `getauxval`, `IsProcessorFeaturePresent`), and decides nothing; `cpu.zig` reads the answers.
 
-- `Feature`, `Set` (an `EnumSet`); `guaranteed`, the target's set at compile time, from `builtin.cpu`.
+- `Feature`, `Set` (an `EnumSet`); `guaranteed`, the target's set at compile time, from `builtin.target.cpu`.
 - `has(comptime f)`: comptime-true where guaranteed (no load, no check: the caller enters the kernel directly);
   comptime-false where neither guaranteed nor detectable (the kernel is never referenced, so it need not even be
   built); else the detected answer. It is an inline function: only from one does a comptime-known answer reach the
