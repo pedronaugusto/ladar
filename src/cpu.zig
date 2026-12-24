@@ -396,59 +396,42 @@ fn hwcapAgrees(hwcap: u64) !void {
     try std.testing.expect(named.supersetOf(set));
 }
 
-/// Words that reach every row: each bit set half the time, leaf 7 missing
-/// one time in eight.
-fn randomWords(random: std.Random) X86Words {
-    return .{
-        .max_leaf = if (random.uintLessThan(u8, 8) == 0) random.uintLessThan(u32, 7) else random.int(u32),
-        .leaf1_ecx = random.int(u32),
-        .leaf7_ebx = random.int(u32),
-        .leaf7_ecx = random.int(u32),
-        .xcr0 = random.int(u32),
-    };
+test "an AVX2 part has its 256-bit features only where the operating system saves YMM state" {
+    // Words such a CPU gives, and the same with XCR0's AVX bit clear.
+    const saved: X86Words = .{ .max_leaf = 0xd, .leaf1_ecx = 0x7ffafbff, .leaf7_ebx = 0x029c67af, .leaf7_ecx = 0x00000400, .xcr0 = 0x7 };
+    try std.testing.expect(decodeX86(saved).contains(.x86_avx2) and decodeX86(saved).contains(.x86_vpclmul));
+    var unsaved = saved;
+    unsaved.xcr0 = 0x3;
+    try std.testing.expect(!decodeX86(unsaved).contains(.x86_avx2) and !decodeX86(unsaved).contains(.x86_vpclmul));
+    try std.testing.expect(decodeX86(unsaved).contains(.x86_ssse3));
 }
 
-test "CPUID's words decode as the README's table says, on any words" {
-    var prng: std.Random.DefaultPrng = .init(0x1ad4);
-    const random = prng.random();
-    var reached: Set = .empty;
-    for (0..20_000) |_| {
-        const w = randomWords(random);
-        try x86Agrees(w);
-        reached.setUnion(decodeX86(w));
-    }
-    // Every x86 row was had at least once.
-    for (x86_table) |row| try std.testing.expect(reached.contains(row.feature));
-    // Words a CPU gives: an AVX2 part whose operating system saves YMM state, and the same
-    // part where it does not (XCR0 without the AVX bit), which has no 256-bit feature.
-    const avx2_cpu: X86Words = .{ .max_leaf = 0xd, .leaf1_ecx = 0x7ffafbff, .leaf7_ebx = 0x029c67af, .leaf7_ecx = 0x00000400, .xcr0 = 0x7 };
-    try std.testing.expect(decodeX86(avx2_cpu).contains(.x86_avx2) and decodeX86(avx2_cpu).contains(.x86_vpclmul));
-    var no_ymm = avx2_cpu;
-    no_ymm.xcr0 = 0x3;
-    try std.testing.expect(!decodeX86(no_ymm).contains(.x86_avx2) and !decodeX86(no_ymm).contains(.x86_vpclmul));
-    try std.testing.expect(decodeX86(no_ymm).contains(.x86_ssse3));
-}
+/// Every feature of both tables by name: each is had by some case of the property below.
+const every_row: [x86_table.len + hwcap_table.len][]const u8 = blk: {
+    var names: [x86_table.len + hwcap_table.len][]const u8 = undefined;
+    for (x86_table, names[0..x86_table.len]) |row, *name| name.* = @tagName(row.feature);
+    for (hwcap_table, names[x86_table.len..]) |row, *name| name.* = @tagName(row[0]);
+    break :blk names;
+};
 
-test "AT_HWCAP decodes as the README's table says, on any word" {
-    var prng: std.Random.DefaultPrng = .init(0x4ca9);
-    const random = prng.random();
-    for (0..20_000) |_| try hwcapAgrees(random.int(u64));
-}
-
-test "fuzz: CPUID's and AT_HWCAP's words decode as the README's table says" {
+test "fuzz: CPUID's and AT_HWCAP's words decode as the README's table says, on any words" {
     const shakedown = @import("shakedown");
     const Property = struct {
         fn decodesAsTheTable(_: void, case: *shakedown.Case) !void {
             const s = case.source;
-            try x86Agrees(.{
+            const words: X86Words = .{
                 .max_leaf = shakedown.gen.int(s, u32),
                 .leaf1_ecx = shakedown.gen.int(s, u32),
                 .leaf7_ebx = shakedown.gen.int(s, u32),
                 .leaf7_ecx = shakedown.gen.int(s, u32),
                 .xcr0 = shakedown.gen.int(s, u32),
-            });
-            try hwcapAgrees(shakedown.gen.int(s, u64));
+            };
+            const hwcap = shakedown.gen.int(s, u64);
+            try x86Agrees(words);
+            try hwcapAgrees(hwcap);
+            var had = decodeX86(words).unionWith(decodeHwcap(@truncate(hwcap))).iterator();
+            while (had.next()) |feature| case.reached(@tagName(feature));
         }
     };
-    try shakedown.check(std.testing.allocator, {}, Property.decodesAsTheTable, .{ .cases = 2000, .seed = 0x1ad4 });
+    try shakedown.check(std.testing.allocator, {}, Property.decodesAsTheTable, .{ .cases = 5000, .seed = 0x1ad4, .reach = &every_row });
 }

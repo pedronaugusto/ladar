@@ -76,8 +76,11 @@ under the other backend they are had only where the target guarantees AVX2, so e
   and glibc may give one of its own, it is not zero where the kernel's is not.
 - On Windows, every processor feature is reported as kernel32's `IsProcessorFeaturePresent` reports it, those numbered
   64 and above included.
-- Decoding agrees with the README's table on 20,000 seeded words each for CPUID and `AT_HWCAP`, every x86 row reached;
-  real CPUID words of an AVX2 part decode with and without the operating system saving YMM state.
-- The same properties are a fuzz target under `bay test --fuzz`; the release tier runs them with safety on and the
-  detection cell under ThreadSanitizer.
-- Native runs cover AArch64 Darwin and, under Rosetta, x86-64 Darwin; the portable matrix compiles every target.
+- Decoding agrees with the README's table on 5,000 seeded cases of CPUID's and `AT_HWCAP`'s words, in which every
+  row of the table is had at least once; real CPUID words of an AVX2 part decode with and without the operating
+  system saving YMM state.
+- The same property is a fuzz target under `bay test --fuzz`, which CI runs every night, as it runs the tests under
+  ThreadSanitizer for the detection cell.
+- CI runs the tests on x86-64 Linux and Windows and AArch64 Darwin on every landing, and on AArch64 Linux and Windows,
+  x86-64 FreeBSD and riscv64 Linux (which has no feature listed) every night. x86-64 Darwin is compiled and linked, and
+  every other target compiled.
