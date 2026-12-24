@@ -69,7 +69,7 @@ listed.
 | `x86_pclmul` | PCLMULQDQ with SSE4.1 | CPUID 1, ECX 1 and 19 | the same | the same |
 | `x86_aes` | AES-NI | CPUID 1, ECX 25 | the same | the same |
 | `x86_avx2` | AVX2, YMM state saved | CPUID 7, EBX 5; OSXSAVE and XCR0 | the same | the same |
-| `x86_vpclmul` | VPCLMULQDQ on 256 bits | CPUID 7, ECX 10, with AVX2 | the same | the same |
+| `x86_vpclmul` | VPCLMULQDQ on 256 bits | CPUID 7, ECX 10, with AVX2 and CPUID 1, ECX 1 | the same | the same |
 | `x86_bmi2_adx` | MULX, ADCX, ADOX | CPUID 7, EBX 8 and 19 | the same | the same |
 | `x86_sha` | SHA extensions | CPUID 7, EBX 29 | the same | the same |
 
@@ -90,14 +90,13 @@ gives it), never detected by the user itself.
 `bay test` runs the units: the detected set against the target's guarantees and the operating system's report on
 the machine that runs them, and the decoding of CPUID's words and Linux's `AT_HWCAP` against the table above on any
 words (a seeded property everywhere, so x86-64 decoding is tested on AArch64 too). On Linux they run twice, with libc
-linked and without it. `bay test --fuzz` searches the decoding further under Zig's fuzzer, and the release tier runs
-it with safety on and the detection cell under ThreadSanitizer.
-[shakedown](https://github.com/pedronaugusto/shakedown) is a dev dependency only, for that tier's allocator.
+linked and without it. `bay test --fuzz` searches the decoding further under Zig's fuzzer; CI does so every night, and
+runs the tests under ThreadSanitizer for the detection cell.
+[shakedown](https://github.com/pedronaugusto/shakedown) is a dev dependency only, for the property.
 
 ## Status
 
-0.1.0 is the first release. ladar is 0.x and tracks Zig 0.17.x; the stability rule above says what a minor release
-may change.
+ladar is 0.x and tracks Zig 0.17.x; the stability rule above says what a minor release may change.
 
 ## License
 
