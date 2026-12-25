@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-25
+
+### Changed
+
+- Pins aegis 0.6.0.
+
 ### Fixed
 
 - A program that links libc on AArch64 Linux detects its CPU's features: `AT_HWCAP` is read with libc's `getauxval`
