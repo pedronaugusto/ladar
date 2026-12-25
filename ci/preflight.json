@@ -5,7 +5,8 @@
     "src"
   ],
   "test_roots": [
-    "src/cpu.zig"
+    "src/cpu.zig",
+    "src/hwcap_test.zig"
   ],
   "test_support": [],
   "test_dependencies": [

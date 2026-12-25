@@ -41,10 +41,14 @@ pub fn dev(b: *std.Build, tools: type) void {
     test_step.dependOn(&b.addRunArtifact(tests).step);
     check.dependOn(&tests.step);
     // On Linux libc holds the auxiliary vector of a program that links it, and std's start code
-    // that of one that does not, so the tests run both ways.
+    // that of one that does not, so the tests of that word run both ways. They are a root of
+    // their own, without the property: Zig's fuzzer takes a fuzz test from one binary alone.
     if (target.result.os.tag == .linux) {
-        const with_libc = b.addTest(.{ .name = "ladar-libc-tests", .filters = filters, .root_module = testModule(b, p, target, optimize) });
-        with_libc.root_module.link_libc = true;
+        const with_libc = b.addTest(.{
+            .name = "ladar-libc-tests",
+            .filters = filters,
+            .root_module = b.createModule(.{ .root_source_file = p.path("src/hwcap_test.zig"), .target = target, .optimize = optimize, .link_libc = true }),
+        });
         test_step.dependOn(&b.addRunArtifact(with_libc).step);
         check.dependOn(&with_libc.step);
     }
