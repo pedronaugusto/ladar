@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Every name a module exports has a doc comment.
+
 ## [0.1.3] - 2026-12-25
 
 ### Changed

@@ -55,6 +55,8 @@ pub const Feature = enum(u5) {
     x86_sha,
 };
 
+/// Several features at once: those `features` finds this CPU to have, or those the
+/// target guarantees.
 pub const Set = std.EnumSet(Feature);
 
 /// The features the target guarantees at compile time.
