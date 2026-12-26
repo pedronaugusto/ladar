@@ -355,7 +355,7 @@ const x86_table = [_]struct { feature: Feature, leaf1_ecx: u32 = 0, leaf7_ebx: u
 };
 
 /// The README's table for Linux on AArch64: one `AT_HWCAP` bit each.
-const hwcap_table = [_]struct { Feature, u6 }{
+const hwcap_table = [_]struct { Feature, u5 }{
     .{ .arm_crc, 7 }, .{ .arm_pmull, 4 }, .{ .arm_aes, 3 }, .{ .arm_sha1, 5 }, .{ .arm_sha2, 6 }, .{ .arm_sha3, 17 }, .{ .arm_dotprod, 20 },
 };
 

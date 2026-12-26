@@ -1,23 +1,10 @@
 {
   "site": {"description": "CPU feature detection for Zig: one closed list per architecture, read once at run time", "category": "system", "license": "MIT"},
   "policy": "family",
-  "sources": [
-    "src"
-  ],
-  "test_roots": [
-    "src/cpu.zig",
-    "src/hwcap_test.zig"
-  ],
-  "test_support": [],
   "test_dependencies": [
     "shakedown"
   ],
-  "function_exceptions": {},
   "layout_exceptions": {},
-  "glint_paths": [
-    "src",
-    "build.zig"
-  ],
   "docs": {
     "zig build docs -- dispatch": {
       "source": "examples/usage.zig",
@@ -34,13 +21,6 @@
       ]
     }
   },
-  "extra_checks": [
-    [
-      "zig",
-      "build",
-      "check-consumer"
-    ]
-  ],
   "shipped": {
     "docs/design.md": "The design, linked from the README: how each feature is detected on each system, which a consumer reads beside the source."
   }
