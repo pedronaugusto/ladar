@@ -8,7 +8,7 @@ own as a module with the feature enabled (Zig sets CPU features per module) and 
 
 ## Install
 
-Requires Zig 0.17.0. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/ladar`, then obtain the
+Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/ladar`, then obtain the
 `ladar` module through `b.dependency` and add it to your module's imports. It depends on
 [aegis](https://github.com/pedronaugusto/aegis) alone. See [the design](docs/design.md) for how each feature is
 detected and the rules for adding one.
