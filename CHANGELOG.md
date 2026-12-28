@@ -25,6 +25,8 @@ follow [Semantic Versioning](https://semver.org/).
 - RISC-V on Linux: vectors, bit manipulation, scalar and vector cryptography, half precision, Zfa, Zicond and Zacas.
 - `ladar.turnOff` takes features away for the whole process, with everything that needs one, and `ladar.TurnedOff` says
   what went and gives it back: to test what stands in for a kernel, or to run a program without one.
+- `ladar.processor` says which processor this is, by its maker's numbers (`ladar.Identity`) and the name it is sold
+  under, and `ladar.caches` its caches (`ladar.Caches`, `ladar.Cache`) with size, line and ways.
 - AArch64 features are detected on FreeBSD and OpenBSD, in a program that links libc.
 
 ### Changed

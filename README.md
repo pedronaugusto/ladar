@@ -59,6 +59,28 @@ off.restore();
 ```
 <!-- END GENERATED -->
 
+Which processor it is, and what caches it has:
+
+<!-- BEGIN GENERATED zig build docs -- processor -->
+```zig
+const ladar = @import("ladar");
+
+const this = ladar.processor();
+// Between two kernels that both run here: is this Arm's Neoverse V1?
+const v1 = switch (this.identity) {
+    .arm => |core| core.implementer == 0x41 and core.part == 0xd40,
+    else => false,
+};
+std.debug.assert(!v1 or ladar.available(.arm_crc));
+// Empty where the system has no name for it.
+std.debug.assert(this.name().len <= 64);
+// Half the first data cache, or a guess where the system does not say.
+const caches = try ladar.caches(io);
+const block = if (caches.data(1)) |first| first.size.raw() / 2 else 16 * 1024;
+std.debug.assert(block > 0);
+```
+<!-- END GENERATED -->
+
 - `has(feature)`: whether this CPU has it. Comptime-true where the target guarantees it (no check runs),
   comptime-false where it can be neither guaranteed nor detected (the kernel is never referenced), else the detected
   answer.
@@ -69,6 +91,8 @@ off.restore();
   an older target to test without that), and `restore` undoes it. A program calls it at its start, before a kernel is
   chosen; it reads no environment variable and no file, so which features to leave out is the program's to say. Nothing
   turns a feature on.
+- `processor()`: the maker's numbers for this processor and the name it is sold under. `caches(io)`: its caches, with
+  size, line and ways. Both ask each time they are called.
 - `allowTiles()`: asks the system for AMX's tiles, for the whole process.
 
 ## Features
@@ -236,6 +260,20 @@ AVX and every caller is built with it.
 **AMX.** Linux and Windows give a process the tiles only when it asks, since each thread's saved state and each
 signal's frame grow by 8 KiB. `has(.x86_amx_tile)` says no until then: a program that wants them calls
 `ladar.allowTiles()` once at its start, before its threads, and branches on what it returns.
+
+## Processor and caches
+
+| | x86-64 | Darwin on AArch64 | Linux on AArch64 | FreeBSD, OpenBSD on AArch64 | Windows on AArch64 | Linux on RISC-V |
+|---|---|---|---|---|---|---|
+| Numbers | CPUID: maker, family, model, stepping | `hw.cpufamily`, `hw.cpusubfamily` | MIDR_EL1 | MIDR_EL1, with libc | the registry's `CP 4000` | mvendorid, marchid, mimpid |
+| Name | CPUID 8000_0002H to 4H | `machdep.cpu.brand_string` | — | — | `ProcessorNameString` | — |
+| Caches | CPUID 4, or 8000_001DH on AMD | `hw.perflevel0` | sysfs | — | processor records | sysfs |
+
+A dash, or a system not named, is `unknown`, an empty name or no caches. The numbers choose between two kernels that
+both run here; whether one runs is `has`'s to say, never a model's. ladar has no list of processors' names: it would be
+out of date with every new one, and the numbers are what a list would be looked up by. On a processor with several
+kinds of core, the answer is of the core that runs the call (x86-64, and MIDR_EL1), of processor 0 (sysfs, Windows) or
+of the fastest kind (Darwin).
 
 ## Stability
 

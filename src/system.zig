@@ -1,7 +1,8 @@
 //! The questions ladar asks the processor and the operating system, each one call past std's
 //! checked layer: CPUID and XGETBV on x86-64, each system's report of AArch64 and RISC-V features,
-//! and the leave Linux and Windows give a process to use AMX's tiles. Nothing here decides what a
-//! feature is; `decode.zig` reads the answers. glint's P007 seam is this file alone (glint.json).
+//! the leave Linux and Windows give a process to use AMX's tiles, and each system's word on the
+//! processor's model and caches. Nothing here decides what a feature is; `decode.zig` and
+//! `processor.zig` read the answers. glint's P007 and A009 seam is this file alone (glint.json).
 const std = @import("std");
 const builtin = @import("builtin");
 const linux = std.os.linux;
@@ -54,6 +55,14 @@ pub fn sysctlInteger(name: [:0]const u8) ?u64 {
     var value: u64 = 0;
     var len: usize = @sizeOf(u64);
     return if (std.c.sysctlbyname(name, &value, &len, null, 0) == 0) value else null;
+}
+
+/// Darwin's sysctl `name`, a text, read into `buffer`; empty where the name is unknown or the
+/// text is longer.
+pub fn sysctlText(name: [:0]const u8, buffer: []u8) []const u8 {
+    var len: usize = buffer.len;
+    if (std.c.sysctlbyname(name, buffer.ptr, &len, null, 0) != 0) return "";
+    return buffer[0..@min(len, buffer.len)];
 }
 
 /// Whether the system gives the process its `AT_HWCAP` words here: Linux always, FreeBSD and
@@ -138,8 +147,76 @@ pub fn allowTiles() bool {
     return tilesAllowed();
 }
 
+/// MIDR_EL1, the AArch64 processor's own name for itself, of the core this runs on: the kernel
+/// answers for the register, and says by `AT_HWCAP`'s CPUID bit (11) that it does. Null where it
+/// does not.
+pub fn midr() ?u64 {
+    if (hwcap() & (1 << 11) == 0) return null;
+    // The kernel emulates the read for user space under HWCAP_CPUID.
+    return asm volatile ("mrs %[midr], midr_el1"
+        : [midr] "=r" (-> u64),
+    );
+}
+
+const central_processor = std.unicode.utf8ToUtf16LeStringLiteral("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+
+/// MIDR_EL1 of processor 0 as Windows keeps it, the 64-bit value `CP 4000`.
+pub fn registryMidr() ?u64 {
+    var value: u64 = 0;
+    var len: windows.DWORD = @sizeOf(u64);
+    // RRF_RT_REG_QWORD (winreg.h): a value of another type is an error.
+    const status = RegGetValueW(windows.HKEY_LOCAL_MACHINE, central_processor, std.unicode.utf8ToUtf16LeStringLiteral("CP 4000"), 0x40, null, &value, &len);
+    return if (status == 0 and len == @sizeOf(u64)) value else null;
+}
+
+/// The processor's name as Windows keeps it, `ProcessorNameString`, read into `buffer` with the
+/// zero that ends it left out; empty where there is none or it is longer.
+pub fn registryName(buffer: []u16) []const u16 {
+    var len: windows.DWORD = @intCast(@min(@sizeOf(u16) * buffer.len, std.math.maxInt(windows.DWORD))); // safe: at most the type's largest
+    // RRF_RT_REG_SZ (winreg.h), which ends the text with a zero whatever is kept.
+    const status = RegGetValueW(windows.HKEY_LOCAL_MACHINE, central_processor, std.unicode.utf8ToUtf16LeStringLiteral("ProcessorNameString"), 0x2, null, buffer.ptr, &len);
+    if (status != 0) return &.{};
+    return std.mem.sliceTo(buffer[0..@min(len / @sizeOf(u16), buffer.len)], 0);
+}
+
+extern "advapi32" fn RegGetValueW(key: windows.HKEY, subkey: windows.LPCWSTR, value: windows.LPCWSTR, flags: windows.DWORD, kind: ?*windows.DWORD, data: *anyopaque, len: *windows.DWORD) callconv(.winapi) windows.LSTATUS;
+
+/// One of Windows' records of the processors of this thread's group,
+/// SYSTEM_LOGICAL_PROCESSOR_INFORMATION (winnt.h). `cache` holds only where `relationship` is
+/// `relation_cache`.
+pub const LogicalRecord = extern struct {
+    /// The group's processors it is about, one bit each.
+    processors: usize,
+    relationship: u32,
+    cache: extern union {
+        descriptor: extern struct { level: u8, ways: u8, line: u16, size: u32, kind: u32 },
+        reserved: [2]u64,
+    },
+
+    /// LOGICAL_PROCESSOR_RELATIONSHIP's RelationCache.
+    pub const relation_cache = 2;
+};
+
+/// Windows' records, read into `buffer`; empty where they are more than it holds.
+pub fn logicalRecords(buffer: []LogicalRecord) []const LogicalRecord {
+    var len: windows.DWORD = @intCast(@min(@sizeOf(LogicalRecord) * buffer.len, std.math.maxInt(windows.DWORD))); // safe: at most the type's largest
+    if (!kernel32.GetLogicalProcessorInformation(buffer.ptr, &len).toBool()) return &.{};
+    return buffer[0..@min(len / @sizeOf(LogicalRecord), buffer.len)];
+}
+
+/// The file `path` that Linux's sysfs keeps of a cache, read into `buffer`; null where it cannot
+/// be read, as a virtual machine's often cannot.
+pub fn cacheFile(io: std.Io, path: []const u8, buffer: []u8) std.Io.Cancelable!?[]const u8 {
+    // glint-ignore: Z026 -- whatever keeps the file from being read, the answer is that it is not known
+    return std.Io.Dir.cwd().readFile(io, path, buffer) catch |err| switch (err) {
+        error.Canceled => return error.Canceled,
+        else => return null,
+    };
+}
+
 const kernel32 = struct {
     extern "kernel32" fn IsProcessorFeaturePresent(feature: windows.PF) callconv(.winapi) windows.BOOL;
+    extern "kernel32" fn GetLogicalProcessorInformation(records: [*]LogicalRecord, len: *windows.DWORD) callconv(.winapi) windows.BOOL;
     extern "kernel32" fn GetModuleHandleW(name: windows.LPCWSTR) callconv(.winapi) ?windows.HMODULE;
     extern "kernel32" fn GetProcAddress(module: windows.HMODULE, name: windows.LPCSTR) callconv(.winapi) ?windows.FARPROC;
 

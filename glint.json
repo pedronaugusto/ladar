@@ -4,9 +4,10 @@
     {
       "file": "src/system.zig",
       "rules": [
+        "A009",
         "P007"
       ],
-      "reason": "the questions ladar asks the processor and the operating system, one call each: CPUID and XGETBV, Darwin's sysctl, the auxiliary vector of Linux and the BSDs, Linux's riscv_hwprobe and arch_prctl, Windows' processor and state features"
+      "reason": "the questions ladar asks the processor and the operating system, one call each: CPUID and XGETBV, Darwin's sysctl, the auxiliary vector of Linux and the BSDs, Linux's riscv_hwprobe, arch_prctl and files of the caches, Windows' processor features, state features, registry and processor records"
     }
   ]
 }

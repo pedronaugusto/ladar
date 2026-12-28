@@ -13,7 +13,8 @@
 //! needs is had too.
 //!
 //! `turnOff` takes features away again, for a test of the kernel that stands in or for a program
-//! that must do without one.
+//! that must do without one. `processor` and `caches` say which processor this is and what caches
+//! it has.
 //!
 //! A feature not listed is added here, with its detection on each OS (or a
 //! line saying where only the baseline gives it), never detected by a
@@ -24,6 +25,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const aegis = @import("aegis");
 const decode = @import("decode.zig");
+const model = @import("processor.zig");
 const system = @import("system.zig");
 const table = @import("table.zig");
 
@@ -33,6 +35,20 @@ pub const Feature = table.Feature;
 /// Several features at once: those `features` finds this CPU to have, or those the
 /// target guarantees.
 pub const Set = table.Set;
+
+/// Which processor this is, as its maker numbers it, and the name it is sold under.
+pub const Processor = model.Processor;
+/// A processor's own numbers, as its architecture gives them.
+pub const Identity = model.Identity;
+/// One cache.
+pub const Cache = model.Cache;
+/// The caches of a processor.
+pub const Caches = model.Caches;
+/// Which processor this is: a choice between kernels that both run, or a report. What it can
+/// execute is `has`'s to say.
+pub const processor = model.processor;
+/// The caches this processor has.
+pub const caches = model.caches;
 
 /// The features the target guarantees at compile time. AMX's are not among them on Linux and
 /// Windows, whatever the target: a process has the tiles there only once it was given them.
@@ -434,4 +450,5 @@ test "AMX is had only once the process was given its tiles, and not where it was
 test {
     _ = @import("decode_test.zig");
     _ = @import("hwcap_test.zig");
+    _ = @import("processor_test.zig");
 }

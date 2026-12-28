@@ -2,7 +2,8 @@
 
 ladar answers one question: which instruction-set extensions does the CPU running this program have, for kernels
 that need more than the target's baseline. Its runtime closure is ladar → aegis → std. It holds no kernels and
-exports no build helper; it does no I/O beyond the operating system's own feature queries.
+exports no build helper; it does no I/O beyond the operating system's own queries, and
+Linux's files of the caches, through the caller's `Io`.
 
 This describes the implementation in this repository. Change it with the code when a feature, a detection or a
 rule changes.
@@ -13,13 +14,14 @@ cloak), and none should pull another's package for a CPU query; so the query is 
 ## Module
 
 One module, `ladar`, root `src/cpu.zig`, importing aegis alone (for `Atomic`). Every user imports this one module,
-so a process has one detection cell. Four files, each importing only those before it:
+so a process has one detection cell. Five files, each importing only those before it:
 
 - `src/table.zig`: every feature once, with what a module is built with to use it, where each system says it, and what
   else it needs. It is data, and two walks over it: `settle` drops a feature that lacks one it needs, `dependents`
   finds all that need one.
 - `src/decode.zig`: each system's words to a set of features, by the table. Pure, and compiled for every target.
 - `src/system.zig`: the raw questions, each one call past std, deciding nothing.
+- `src/processor.zig`: which processor this is, and its caches.
 - `src/cpu.zig`: which answers this target can have at all, the detection cell, and what users call.
 
 What users call:
@@ -34,6 +36,7 @@ What users call:
 - `features()`: the whole detected set.
 - `turnOff(set)`: features taken away for the whole process, and `restore`d.
 - `allowTiles()`: AMX's tiles, asked of the operating system.
+- `processor()` and `caches(io)`: the processor's numbers and name, and its caches.
 
 ## The detection cell
 
@@ -117,6 +120,24 @@ the other backend they are had only where the target guarantees them, so every c
 **Not listed.** APX and AVX10, Zve's subsets of RISC-V's vectors, and the features of 32-bit processors, PowerPC,
 LoongArch and s390x: nobody has a kernel for them yet.
 
+## Processor and caches
+
+Two kernels may both run on a processor and one be faster there: a multiplier that suits one core's units, a block
+sized to its cache. That is asked of the model and the caches, so ladar gives them, beside `has` and apart from it.
+
+- **Numbers, not names.** A processor is the numbers its maker gives it, in the architecture's own terms: CPUID's maker,
+  family and model (with the extended parts added as the manual says), MIDR_EL1's fields, Darwin's CPU family, RISC-V's
+  three identity registers. A table from numbers to names of designs is out of date with each new processor, and a
+  program compares the numbers. The name the processor is sold under is passed on where it is given, for a report.
+- **MIDR_EL1** is a register a program may not read; Linux and the BSDs answer for it and say by a bit of `AT_HWCAP`
+  that they do, and it is read only under that bit. Windows keeps processor 0's in the registry. Darwin gives neither.
+- **Caches** come from CPUID leaf 4, or AMD's leaf of the same form where the processor says it has it; from Darwin's
+  sysctls for the fastest cores; from Windows' records of processor 0; from sysfs on Linux elsewhere, which is why
+  `caches` takes an `Io`. A size is worked out with checked arithmetic, and a cache whose words make no sense is left
+  out. FreeBSD and OpenBSD tell a program nothing of them on AArch64.
+- Nothing is kept: a program asks once and keeps what it chose. On a processor with cores of several kinds there is no
+  one answer, and which core's it is stands at each function.
+
 ## Rules
 
 - A feature a user needs that is not listed is added here, never detected by the user: the enum case, its row in
@@ -125,7 +146,7 @@ LoongArch and s390x: nobody has a kernel for them yet.
 - What a system cannot answer is no. A wrong yes is an illegal instruction in somebody's program.
 - Kernels stay with their users, each a module built with the feature enabled, since Zig sets CPU features per
   module. Code outside such a module is never compiled with a feature the CPU may lack.
-- Choosing code by CPU model (a MIDR or family-and-model read) is not an instruction-set question and is not here.
+- A model never says that a kernel runs. `processor` chooses between kernels `has` has said yes to.
 - Stability (README): a listed feature keeps its name and meaning, and its answer only grows; an addition is a minor
   version, so users do not switch over `Feature` exhaustively.
 
@@ -148,8 +169,11 @@ LoongArch and s390x: nobody has a kernel for them yet.
 - What each feature needs holds all that the compiler's own table implies, and each level all of the compiler's level.
 - Each feature turned off is off with all that needs it, and no other changes; restoring gives back the first set. A
   token made by hand turns nothing on, and one restored out of order leaves off what needs a feature still off.
-- The same property is a fuzz target under `bay test --fuzz`, which CI runs every night, as it runs the tests under
+- The processor's numbers, its name and its caches are read from words worked out from the manuals, with kinds the
+  manuals reserve, a size past 64 bits, a list without end and texts that are no text; and any words give an answer.
+  sysfs's lines are read as the kernel writes them, and anything else says nothing.
+- The properties are fuzz targets under `bay test --fuzz`, which CI runs every night, as it runs the tests under
   ThreadSanitizer for the detection cell.
 - CI runs the tests on x86-64 Linux and Windows and AArch64 Darwin on every landing, and on AArch64 Linux and Windows,
-  x86-64 FreeBSD and riscv64 Linux every night. x86-64 Darwin is compiled and linked, and
-  every other target compiled.
+  x86-64 FreeBSD and riscv64 Linux every night. x86-64 Darwin is compiled and linked, and every other target
+  compiled.
