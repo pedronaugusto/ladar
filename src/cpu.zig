@@ -12,6 +12,9 @@
 //! A feature is had only where the operating system keeps the registers it uses, and what it
 //! needs is had too.
 //!
+//! `turnOff` takes features away again, for a test of the kernel that stands in or for a program
+//! that must do without one.
+//!
 //! A feature not listed is added here, with its detection on each OS (or a
 //! line saying where only the baseline gives it), never detected by a
 //! consumer itself. The kernels stay with their users, each a module built
@@ -157,7 +160,7 @@ pub inline fn available(comptime feature: Feature) bool {
     return comptime answers[@backingInt(feature)] != .absent;
 }
 
-/// Every feature this CPU has that its kernels can use.
+/// Every feature this CPU has that its kernels can use, without those turned off.
 pub fn features() Set {
     if (comptime asked.len == 0) return guaranteed;
     const found = guaranteed.unionWith(setOf(current()));
@@ -171,7 +174,8 @@ inline fn current() Word {
     return if (word & done != 0) word else first();
 }
 
-/// Detects the features and keeps them, unless another thread has.
+/// Detects the features and keeps them, unless another thread has: what it kept may since have
+/// lost a feature to `turnOff`.
 fn first() Word {
     @branchHint(.cold);
     const word = wordOf(detect()) | done;
@@ -196,7 +200,7 @@ fn setOf(word: Word) Set {
     return set;
 }
 
-/// Every feature the processor and the operating system say.
+/// Every feature the processor and the operating system say, whatever was turned off.
 fn detect() Set {
     const found: Set = switch (builtin.target.cpu.arch) {
         .aarch64 => if (comptime builtin.target.os.tag.isDarwin())
@@ -219,6 +223,49 @@ fn riscvWords() decode.RiscvWords {
     return .{ .ima_ext_0 = if (base & 1 != 0) values[1] orelse 0 else 0, .hwcap = system.hwcap() };
 }
 
+/// What `turnOff` did, for a test to undo.
+pub const TurnedOff = struct {
+    /// The features it turned off: those asked for and those that need one of them, as far as
+    /// this CPU had them and they were still on.
+    taken: Set,
+    /// The features it could not turn off, since the target guarantees them: the whole program is
+    /// compiled with them, and `has` is comptime-true.
+    kept: Set,
+
+    /// Has the CPU's answer for `taken` again. Only what the processor and the operating system
+    /// say, asked anew, comes back, and nothing that needs a feature still off. Calls of `turnOff`
+    /// that overlap are undone last first.
+    pub fn restore(self: TurnedOff) void {
+        if (comptime asked.len == 0) return;
+        const found = self.taken.intersectWith(detect());
+        var seen = current();
+        while (true) {
+            const settled = table.settle(setOf(seen).unionWith(found).unionWith(guaranteed));
+            seen = @backingInt(detected.cmpxchgWeak(@fromBackingInt(seen), @fromBackingInt(wordOf(settled) | done), .monotonic, .monotonic) orelse return);
+        }
+    }
+};
+
+/// Turns `these` off for the whole process, with every feature that needs one of them: from here
+/// `has` and `features` answer as on a CPU without them. A program does it at its start, before
+/// anything has chosen a kernel, to do without a feature; a test does it to run the kernel that
+/// stands in, and `restore`s. What was chosen before the call stays chosen: a kernel kept in a
+/// variable is not looked at again.
+///
+/// Nothing is ever turned on: a feature this CPU does not have stays as it is. One the target
+/// guarantees cannot be turned off and is in `kept`: build for an older target to test without it.
+pub fn turnOff(these: Set) TurnedOff {
+    const going = table.dependents(these);
+    const kept = going.intersectWith(guaranteed);
+    if (comptime asked.len == 0) return .{ .taken = .empty, .kept = kept };
+    const mask = wordOf(going);
+    var seen = current();
+    while (true) {
+        seen = @backingInt(detected.cmpxchgWeak(@fromBackingInt(seen), @fromBackingInt(seen & ~mask), .monotonic, .monotonic) orelse break);
+    }
+    return .{ .taken = setOf(seen & mask), .kept = kept };
+}
+
 /// Whether the process has AMX's tiles, asked of the system once.
 const Tiles = enum(u8) { unasked, refused, allowed };
 var tiles: aegis.Atomic(Tiles) = .init(.unasked);
@@ -238,7 +285,7 @@ fn tilesAllowed() bool {
 /// `has(.x86_amx_tile)` from here on. Linux and Windows give them only to a process that asks,
 /// since every thread's saved state and every signal's frame grow by 8 KiB with them, so `has`
 /// says no to AMX until this was called: once, at the program's start, before its threads. False
-/// where the CPU has no AMX and where the system refuses. On a system
+/// where the CPU has no AMX, where it was turned off, and where the system refuses. On a system
 /// that wants no asking it is `has(.x86_amx_tile)`.
 pub fn allowTiles() bool {
     if (comptime on_request.contains(.x86_amx_tile) and available(.x86_amx_tile)) {
@@ -320,8 +367,62 @@ test "on Windows, a processor feature is had where the system's own function rep
     }
 }
 
-test "AMX is had only once the process was given its tiles, and only where the processor has them" {
+/// Turns `f` off, looks at every answer, and has it again.
+fn withoutFeature(comptime f: Feature, before: Set) !void {
+    const going = table.dependents(.initOne(f));
+    // What the processor and the system say, AMX's among it before its tiles were asked for.
+    const held = setOf(current());
+    const off = turnOff(.initOne(f));
+    defer off.restore();
+    try std.testing.expect(off.kept.eql(going.intersectWith(guaranteed)));
+    try std.testing.expect(off.taken.eql(held.intersectWith(going)));
+    // What depends on it went with it, and nothing else changed: nothing was turned on.
+    try std.testing.expect(features().eql(before.differenceWith(off.taken)));
+    try std.testing.expectEqual(comptime guaranteed.contains(f), has(f));
+}
+
+test "a feature turned off is off with everything that needs it until it is restored, and the target's own stay" {
+    @setEvalBranchQuota(1_000_000);
+    const before = features();
+    inline for (comptime std.enums.values(Feature)) |f| {
+        try withoutFeature(f, before);
+        try std.testing.expect(features().eql(before));
+    }
+    // All at once: what is left is what the target guarantees.
+    const off = turnOff(.full);
+    try std.testing.expect(features().eql(guaranteed));
+    // Off already, so nothing more is taken, and restoring that gives nothing back.
+    const again = turnOff(.full);
+    try std.testing.expect(again.taken.eql(.empty));
+    again.restore();
+    try std.testing.expect(features().eql(guaranteed));
+    off.restore();
+    try std.testing.expect(features().eql(before));
+}
+
+test "restoring never turns on what this CPU does not have, nor what needs a feature still off" {
+    const before = features();
+    const forged: TurnedOff = .{ .taken = .full, .kept = .empty };
+    forged.restore();
+    try std.testing.expect(features().eql(before));
+
+    if (builtin.target.cpu.arch == .x86_64) {
+        // Undone in the wrong order: AVX2 alone stays off, since AVX is.
+        const wide = turnOff(.initOne(.x86_avx2));
+        const all = turnOff(.initOne(.x86_avx));
+        wide.restore();
+        try std.testing.expect(!features().contains(.x86_avx2) or comptime guaranteed.contains(.x86_avx));
+        all.restore();
+        wide.restore();
+        try std.testing.expect(features().eql(before));
+    }
+}
+
+test "AMX is had only once the process was given its tiles, and not where it was turned off" {
     if (comptime on_request.eql(.empty)) return error.SkipZigTest;
+    const off = turnOff(.initOne(.x86_amx_tile));
+    try std.testing.expect(!allowTiles());
+    off.restore();
     const allowed = allowTiles();
     try std.testing.expectEqual(allowed, has(.x86_amx_tile));
     try std.testing.expectEqual(allowed, features().contains(.x86_amx_tile));

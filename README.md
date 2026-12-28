@@ -44,11 +44,31 @@ std.debug.assert(have.contains(.x86_avx2) == ladar.has(.x86_avx2));
 ```
 <!-- END GENERATED -->
 
+A feature turned off, to test what stands in for a kernel, or to run a program without one on a machine where it
+misbehaves:
+
+<!-- BEGIN GENERATED zig build docs -- turn-off -->
+```zig
+const ladar = @import("ladar");
+
+// Off for the whole process, with all that needs it: AVX2, FMA, AVX-512.
+const off = ladar.turnOff(.initOne(.x86_avx));
+// The portable sum is taken here, unless the target itself guarantees AVX2.
+std.debug.assert(sum(bytes) == sumPortable(bytes));
+off.restore();
+```
+<!-- END GENERATED -->
+
 - `has(feature)`: whether this CPU has it. Comptime-true where the target guarantees it (no check runs),
   comptime-false where it can be neither guaranteed nor detected (the kernel is never referenced), else the detected
   answer.
 - `available(feature)`: comptime; whether a kernel for it is worth building on this target at all.
 - `features()`: every feature this CPU has, as a `Set`. `guaranteed`: the target's, at compile time.
+- `turnOff(set)`: from here on, for the whole process, `has` answers as on a CPU without these features and without all
+  that need one of them. It says what it took and what it could not, since the target guarantees it (`kept`: build for
+  an older target to test without that), and `restore` undoes it. A program calls it at its start, before a kernel is
+  chosen; it reads no environment variable and no file, so which features to leave out is the program's to say. Nothing
+  turns a feature on.
 - `allowTiles()`: asks the system for AMX's tiles, for the whole process.
 
 ## Features

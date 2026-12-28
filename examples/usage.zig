@@ -11,6 +11,15 @@ pub fn main() void {
     // A set to keep or log; `has` is the one to branch on, comptime where it can be.
     std.debug.assert(have.contains(.x86_avx2) == ladar.has(.x86_avx2));
     // --- README:features ---
+
+    // --- README:turn-off ---
+    // Off for the whole process, with all that needs it: AVX2, FMA, AVX-512.
+    const off = ladar.turnOff(.initOne(.x86_avx));
+    // The portable sum is taken here, unless the target itself guarantees AVX2.
+    std.debug.assert(sum(bytes) == sumPortable(bytes));
+    off.restore();
+    // --- README:turn-off ---
+    std.debug.assert(ladar.features().eql(have));
 }
 
 // --- README:dispatch ---

@@ -32,6 +32,7 @@ What users call:
 - `available(comptime f)`: guaranteed or detectable on this target, so a user knows at compile time whether to build
   a kernel module at all.
 - `features()`: the whole detected set.
+- `turnOff(set)`: features taken away for the whole process, and `restore`d.
 - `allowTiles()`: AMX's tiles, asked of the operating system.
 
 ## The detection cell
@@ -42,6 +43,25 @@ the list has twice as many; more than that on one target is a compile error. The
 architectures with features, all of which have such atomics. Threads racing on first use each detect, and the first to
 exchange the empty cell for its word decides; the others take that word. Monotonic ordering suffices: any thread sees
 either nothing (and detects) or an answer.
+
+## Turning a feature off
+
+A kernel's stand-in runs only on a CPU without the feature, which the machine that runs the tests may not be. And a
+program's owner may have to do without a feature the processor has: a kernel suspected of a fault, a processor that
+slows down for AVX-512. `turnOff` clears the features' bits in the one cell, with those of everything that needs them,
+so `has` costs what it did: no second word, no flag to look at first.
+
+- It goes for the whole process, as detection does. A setting for a thread or a scope would put a lookup on every `has`.
+- It cannot turn a feature on. It only clears bits; `restore` asks the processor and the system again and gives back no
+  more than they say, whatever the caller put in the token, and nothing that needs a feature still off.
+- What the target guarantees stays: the whole program is compiled with it, and `has` is comptime-true. `kept` names it,
+  so a test that must run the stand-in can tell that it did not.
+- A kernel chosen earlier and kept in a variable is not looked at again, so a program calls it first.
+- ladar reads no environment variable. A library that did would let whoever starts a program choose the code it runs;
+  a program that wants that reads its own setting and calls `turnOff`.
+
+A race with first use is settled by the cell: whoever detects exchanges only an empty cell, so a late detection never
+brings back what was turned off.
 
 ## One table
 
@@ -126,6 +146,8 @@ LoongArch and s390x: nobody has a kernel for them yet.
 - On 5,000 seeded cases of CPUID's and `AT_HWCAP`'s words, every feature agrees with those tables and every x86-64 and
   AArch64 one is had at least once.
 - What each feature needs holds all that the compiler's own table implies, and each level all of the compiler's level.
+- Each feature turned off is off with all that needs it, and no other changes; restoring gives back the first set. A
+  token made by hand turns nothing on, and one restored out of order leaves off what needs a feature still off.
 - The same property is a fuzz target under `bay test --fuzz`, which CI runs every night, as it runs the tests under
   ThreadSanitizer for the detection cell.
 - CI runs the tests on x86-64 Linux and Windows and AArch64 Darwin on every landing, and on AArch64 Linux and Windows,

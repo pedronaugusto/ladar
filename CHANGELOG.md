@@ -23,6 +23,8 @@ follow [Semantic Versioning](https://semver.org/).
 - The rest of AArch64's: SHA-512, SM3, SM4, atomics, RCpc, RDM, half precision, BF16, I8MM, FCMA, JSCVT, FRINTTS,
   FlagM, DIT, RNG, CSSC, MOPS, SVE and SVE2 with their extensions, SME and SME2 with theirs.
 - RISC-V on Linux: vectors, bit manipulation, scalar and vector cryptography, half precision, Zfa, Zicond and Zacas.
+- `ladar.turnOff` takes features away for the whole process, with everything that needs one, and `ladar.TurnedOff` says
+  what went and gives it back: to test what stands in for a kernel, or to run a program without one.
 - AArch64 features are detected on FreeBSD and OpenBSD, in a program that links libc.
 
 ### Changed
