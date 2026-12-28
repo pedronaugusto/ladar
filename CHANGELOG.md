@@ -6,8 +6,29 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Breaking
+
+- `ladar.Feature` has 114 new members and is an `enum(u8)`, where it was an `enum(u5)`.
+- `ladar.Set` holds a bit for each of them, in an array of words where it was one integer.
+
+### Added
+
+- The rest of x86-64's everyday features: SSE3, SSE4.1, POPCNT, MOVBE, CMPXCHG16B, LAHF and SAHF, RDRAND, RDSEED,
+  LZCNT, BMI1, BMI2 and ADX apart, AVX, FMA, F16C, VAES, GFNI, the VEX forms of VNNI, IFMA and NE-CONVERT, SHA-512, SM3
+  and SM4.
+- AVX-512, fourteen features of it, had only where the operating system saves its registers.
+- AMX: `x86_amx_tile`, `x86_amx_int8`, `x86_amx_bf16`, `x86_amx_fp16` and `x86_amx_complex`, and `ladar.allowTiles`,
+  which asks Linux or Windows for the tiles a process has only then.
+- The x86-64 levels v2, v3 and v4 as the features `x86_v2`, `x86_v3` and `x86_v4`.
+- The rest of AArch64's: SHA-512, SM3, SM4, atomics, RCpc, RDM, half precision, BF16, I8MM, FCMA, JSCVT, FRINTTS,
+  FlagM, DIT, RNG, CSSC, MOPS, SVE and SVE2 with their extensions, SME and SME2 with theirs.
+- RISC-V on Linux: vectors, bit manipulation, scalar and vector cryptography, half precision, Zfa, Zicond and Zacas.
+- AArch64 features are detected on FreeBSD and OpenBSD, in a program that links libc.
+
 ### Changed
 
+- A feature is had only where all that a module built with it may be compiled to is had too: AVX2 needs the AVX bit,
+  PMULL the AES one, FEAT_SHA3 the SHA-256 one.
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Every name a module exports has a doc comment.
 

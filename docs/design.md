@@ -13,8 +13,16 @@ cloak), and none should pull another's package for a CPU query; so the query is 
 ## Module
 
 One module, `ladar`, root `src/cpu.zig`, importing aegis alone (for `Atomic`). Every user imports this one module,
-so a process has one detection cell. `src/system.zig` holds the raw questions, each one call past std (CPUID,
-XGETBV, `sysctlbyname`, `getauxval`, `IsProcessorFeaturePresent`), and decides nothing; `cpu.zig` reads the answers.
+so a process has one detection cell. Four files, each importing only those before it:
+
+- `src/table.zig`: every feature once, with what a module is built with to use it, where each system says it, and what
+  else it needs. It is data, and two walks over it: `settle` drops a feature that lacks one it needs, `dependents`
+  finds all that need one.
+- `src/decode.zig`: each system's words to a set of features, by the table. Pure, and compiled for every target.
+- `src/system.zig`: the raw questions, each one call past std, deciding nothing.
+- `src/cpu.zig`: which answers this target can have at all, the detection cell, and what users call.
+
+What users call:
 
 - `Feature`, `Set` (an `EnumSet`); `guaranteed`, the target's set at compile time, from `builtin.target.cpu`.
 - `has(comptime f)`: comptime-true where guaranteed (no load, no check: the caller enters the kernel directly);
@@ -24,42 +32,77 @@ XGETBV, `sysctlbyname`, `getauxval`, `IsProcessorFeaturePresent`), and decides n
 - `available(comptime f)`: guaranteed or detectable on this target, so a user knows at compile time whether to build
   a kernel module at all.
 - `features()`: the whole detected set.
+- `allowTiles()`: AMX's tiles, asked of the operating system.
 
 ## The detection cell
 
-`Feature` has at most 31 cases. Detection runs on first use and stores the set's mask in one 32-bit atomic with
-bit 31 set to say it ran. Threads racing on first use each detect and each store the same value, so the cell needs no
-lock and monotonic ordering suffices: any thread sees either nothing (and detects) or the one answer.
+Detection runs on first use and stores one bit for each feature that is asked for at run time on this target, with
+bit 63 set to say it ran. Guaranteed features have no bit, nor those of another architecture, so 63 are enough where
+the list has twice as many; more than that on one target is a compile error. The word is 64 bits wide only on the three
+architectures with features, all of which have such atomics. Threads racing on first use each detect, and the first to
+exchange the empty cell for its word decides; the others take that word. Monotonic ordering suffices: any thread sees
+either nothing (and detects) or an answer.
 
-## Features and their detection
+## One table
 
-A closed list per architecture; NEON and SSE2 are their architectures' baselines and are not listed.
+A feature was once a line in five places: the enum, the target's guarantee, a decoder for each system, the README and
+the tests. With over a hundred that cannot be kept right by eye, so all but the last two are one row of
+`src/table.zig`. The columns are the sources' own names and numbers:
 
-- **AArch64**: `arm_crc`, `arm_pmull`, `arm_aes`, `arm_sha1`, `arm_sha2`, `arm_sha3`, `arm_dotprod`. Darwin:
-  `sysctlbyname` (`hw.optional.armv8_crc32`, `hw.optional.arm.FEAT_*`). Linux: `getauxval(AT_HWCAP)`, bits 7, 4, 3,
-  5, 6, 17, 20 (asm/hwcap.h), libc's `getauxval` in a program that links libc and std's in one that does not.
-  Windows: kernel32's `IsProcessorFeaturePresent`, whose one cryptographic flag gives AES, PMULL, SHA-1 and SHA-256
-  together; std's function of that name knows only the features numbered below 64, and FEAT_SHA3's number is 64.
-  Any other operating system: the target's guarantees only, no run-time check.
-- **x86-64**: `x86_ssse3`, `x86_sse42`, `x86_pclmul` (with SSE4.1), `x86_aes`, `x86_avx2`, `x86_vpclmul`,
-  `x86_bmi2_adx`, `x86_sha`, from CPUID on every operating system. Leaf 7 is read only where leaf 0 says it exists;
-  the AVX features also need OSXSAVE and XCR0's SSE and AVX bits, and XGETBV is executed only where OSXSAVE is set
-  (it is an invalid instruction otherwise).
+- x86-64: CPUID's bits, Intel SDM volume 2A, CPUID; leaf 8000_0001H also AMD APM volume 3, appendix E.4.2. State:
+  XCR0, SDM volume 1, section 13.3. Levels: the x86-64 psABI, table 3.1.
+- AArch64: `AT_HWCAP` and `AT_HWCAP2` (asm/hwcap.h), whose numbers FreeBSD and OpenBSD keep (machine/elf.h); Darwin's
+  `hw.optional.arm.FEAT_*` (arm/cpu_capabilities_public.h); Windows' processor features (winnt.h).
+- RISC-V: `RISCV_HWPROBE_KEY_IMA_EXT_0`'s bits (asm/hwprobe.h).
 
-The README's table is the specification. Decoding is pure and separate from reading the registers:
-`decodeX86` takes CPUID's and XGETBV's words and `decodeHwcap` takes `AT_HWCAP`, on any target, so both are tested on
-every machine and on any words, not only on the CPU the tests run on.
+**What a feature needs.** A module built with AVX-512 VNNI is compiled with AVX-512 F, AVX2, FMA and SSE4.2, whether
+its author thought of them or not, and a hypervisor may hide any of them. So a feature is had only with all that the
+compiler takes it to imply. The row names the direct ones; a test reads the compiler's own dependency table
+(`std.Target`) and fails where a row lacks one.
+
+**Groups and levels.** `x86_bmi2_adx` and the levels v2, v3 and v4 are rows without a bit: had when all they need is.
+A separate `level()` would be a second way to ask, and one that `available` and a build's choice of modules know
+nothing of.
+
+## Detection
+
+- **x86-64**, every operating system. A leaf past leaf 0's EAX, or a subleaf past leaf 7's own, is never asked for: the
+  processor answers with another leaf's words. A feature on YMM, ZMM or tile registers needs the state's bits in XCR0
+  too, and XGETBV is executed only where OSXSAVE is set (it is an invalid instruction otherwise). Darwin sets XCR0's
+  AVX-512 bits only once a thread has used it, and says by `hw.optional.avx512f` that it will.
+- **AMX**. XCR0 says the operating system can save the tiles, not that this process may use them: on Linux the first
+  tile instruction of a process that did not ask kills it. The process's leave is a question of its own
+  (`ARCH_GET_XCOMP_PERM`; Windows' `GetThreadEnabledXStateFeatures`), and a cell of its own, read by the AMX features
+  alone. `allowTiles` asks for it, apart from `has`, because it changes the process: every thread's state and every
+  signal's frame grow, and a thread whose alternate signal stack is too small makes it fail. AMX is never among the
+  guaranteed features on those two systems, even for a target that has it.
+- **AArch64**. Darwin: `sysctlbyname`. Linux: `getauxval`, libc's in a program that links libc and std's in one that
+  does not. FreeBSD and OpenBSD: libc's `elf_aux_info`, so only in a program that links it. Windows: kernel32's
+  `IsProcessorFeaturePresent` (std's function of that name knows only the features numbered below 64), whose one
+  cryptographic flag gives AES, PMULL, SHA-1 and SHA-256 together. Linux sets the SVE and SME bits only where it saves
+  their state, as Darwin does FEAT_SME. A feature Windows has no flag for (FEAT_RDM, FEAT_FCMA, FEAT_FlagM and others)
+  is not known there, and one it has only for SVE is not taken for the plain one.
+- **RISC-V**, Linux alone. `riscv_hwprobe` for all processors at once. V needs `AT_HWCAP`'s bit too: the kernel clears
+  it where vectors are kept from this process. The vector extensions need V whole; a processor with an embedded subset
+  (Zve) is said to have none.
+- Any other operating system: the target's guarantees only, no run-time check. Big-endian AArch64 is the same.
+
+The README's tables are the specification.
 
 **256-bit kernels and Zig's own backend.** A 256-bit kernel keeps 32-byte vectors on its stack, which the x86-64 ABI
 aligns only to 16 bytes. LLVM realigns such a frame; Zig's own x86-64 backend does not, and a kernel entered from
-baseline code would fault on an aligned store. So `x86_avx2` and `x86_vpclmul` count as detectable only under LLVM;
-under the other backend they are had only where the target guarantees AVX2, so every caller is built with it too.
+baseline code would fault on an aligned store. So AVX and all that needs it count as detectable only under LLVM; under
+the other backend they are had only where the target guarantees them, so every caller is built with them too.
+
+**Not listed.** APX and AVX10, Zve's subsets of RISC-V's vectors, and the features of 32-bit processors, PowerPC,
+LoongArch and s390x: nobody has a kernel for them yet.
 
 ## Rules
 
-- A feature a user needs that is not listed is added here, never detected by the user: the enum case, its
-  `guaranteed` mapping, its detection on each operating system (or the line saying where only the baseline gives
-  it), its row in the README's table and in the tests' tables.
+- A feature a user needs that is not listed is added here, never detected by the user: the enum case, its row in
+  `src/table.zig`, its row in the README's table and in the tests' tables, which are written from the manual and not
+  from the first.
+- What a system cannot answer is no. A wrong yes is an illegal instruction in somebody's program.
 - Kernels stay with their users, each a module built with the feature enabled, since Zig sets CPU features per
   module. Code outside such a module is never compiled with a feature the CPU may lack.
 - Choosing code by CPU model (a MIDR or family-and-model read) is not an instruction-set question and is not here.
@@ -71,16 +114,20 @@ under the other backend they are had only where the target guarantees AVX2, so e
 - The detected set holds the guaranteed one, is stable across calls, and agrees with `has` for every feature; a
   feature not available on the target is never had; each feature belongs to one architecture.
 - On Apple silicon, every listed AArch64 feature is reported (Darwin's sysctl says so).
-- On AArch64 Linux, the `AT_HWCAP` word ladar reads is the one `/proc/self/auxv` shows and every feature it names is
-  reported, in a build that links libc and in one that does not. On any other Linux, where ladar does not use the word
-  and glibc may give one of its own, it is not zero where the kernel's is not.
+- On AArch64 Linux, the `AT_HWCAP` and `AT_HWCAP2` words ladar reads are those `/proc/self/auxv` shows and every feature
+  they name is reported, in a build that links libc and in one that does not. On any other Linux, where ladar does not
+  use the word and glibc may give one of its own, it is not zero where the kernel's is not.
 - On Windows, every processor feature is reported as kernel32's `IsProcessorFeaturePresent` reports it, those numbered
   64 and above included.
-- Decoding agrees with the README's table on 5,000 seeded cases of CPUID's and `AT_HWCAP`'s words, in which every
-  row of the table is had at least once; real CPUID words of an AVX2 part decode with and without the operating
-  system saving YMM state.
+- Every system's decoding agrees with the tests' own tables, on every machine: with every bit set every feature is had;
+  with one bit clear, all but that feature and what needs it; with a feature's own bits and those of what it needs,
+  that feature. CPUID is answered by a made processor that stops the test at a leaf or an XGETBV a real one must not be
+  asked for. Each state of XCR0 is tried.
+- On 5,000 seeded cases of CPUID's and `AT_HWCAP`'s words, every feature agrees with those tables and every x86-64 and
+  AArch64 one is had at least once.
+- What each feature needs holds all that the compiler's own table implies, and each level all of the compiler's level.
 - The same property is a fuzz target under `bay test --fuzz`, which CI runs every night, as it runs the tests under
   ThreadSanitizer for the detection cell.
 - CI runs the tests on x86-64 Linux and Windows and AArch64 Darwin on every landing, and on AArch64 Linux and Windows,
-  x86-64 FreeBSD and riscv64 Linux (which has no feature listed) every night. x86-64 Darwin is compiled and linked, and
+  x86-64 FreeBSD and riscv64 Linux every night. x86-64 Darwin is compiled and linked, and
   every other target compiled.

@@ -6,9 +6,11 @@
 //! value). A feature neither guaranteed nor detectable on the target is
 //! comptime-false, so a kernel that needs it is never referenced.
 //!
-//! Detection: CPUID and XGETBV on x86-64 (every OS), `sysctlbyname` on
-//! Darwin, the auxiliary vector on Linux, `IsProcessorFeaturePresent` on
-//! Windows. Elsewhere only what the target guarantees is used.
+//! Detection: CPUID and XGETBV on x86-64 (every OS); on AArch64 `sysctlbyname` on
+//! Darwin, the auxiliary vector on Linux, FreeBSD and OpenBSD, `IsProcessorFeaturePresent` on
+//! Windows; on RISC-V Linux's riscv_hwprobe. Elsewhere only what the target guarantees is used.
+//! A feature is had only where the operating system keeps the registers it uses, and what it
+//! needs is had too.
 //!
 //! A feature not listed is added here, with its detection on each OS (or a
 //! line saying where only the baseline gives it), never detected by a
@@ -18,92 +20,118 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const aegis = @import("aegis");
+const decode = @import("decode.zig");
 const system = @import("system.zig");
+const table = @import("table.zig");
 
-/// One extension or a group the kernels need together. NEON (AArch64) and
-/// SSE2 (x86-64) are their architectures' baselines and are not listed.
-pub const Feature = enum(u5) {
-    /// AArch64 CRC32 instructions (FEAT_CRC32).
-    arm_crc,
-    /// AArch64 polynomial multiply, PMULL and PMULL2 (FEAT_PMULL).
-    arm_pmull,
-    /// AArch64 AES instructions (FEAT_AES).
-    arm_aes,
-    /// AArch64 SHA-1 instructions (FEAT_SHA1).
-    arm_sha1,
-    /// AArch64 SHA-256 instructions (FEAT_SHA256).
-    arm_sha2,
-    /// AArch64 three-way exclusive or, EOR3 (FEAT_SHA3).
-    arm_sha3,
-    /// AArch64 UDOT (FEAT_DotProd).
-    arm_dotprod,
-    /// x86 PSHUFB and the other SSSE3 instructions.
-    x86_ssse3,
-    /// x86 CRC32 (SSE4.2).
-    x86_sse42,
-    /// x86 PCLMULQDQ with SSE4.1.
-    x86_pclmul,
-    /// x86 AES-NI.
-    x86_aes,
-    /// x86 AVX2 with the operating system saving YMM state.
-    x86_avx2,
-    /// x86 VPCLMULQDQ on 256-bit registers (with AVX2).
-    x86_vpclmul,
-    /// x86 MULX, ADCX and ADOX (BMI2 and ADX together).
-    x86_bmi2_adx,
-    /// x86 SHA extensions.
-    x86_sha,
-};
-
+/// One extension, or a group the kernels need together. NEON (AArch64) and SSE2 (x86-64) are
+/// their architectures' baselines and are not listed.
+pub const Feature = table.Feature;
 /// Several features at once: those `features` finds this CPU to have, or those the
 /// target guarantees.
-pub const Set = std.EnumSet(Feature);
+pub const Set = table.Set;
 
-/// The features the target guarantees at compile time.
+/// The features the target guarantees at compile time. AMX's are not among them on Linux and
+/// Windows, whatever the target: a process has the tiles there only once it was given them.
 pub const guaranteed: Set = blk: {
+    @setEvalBranchQuota(1_000_000);
     var set: Set = .empty;
     const cpu = builtin.target.cpu;
     switch (cpu.arch) {
-        .aarch64 => {
-            if (cpu.has(.aarch64, .crc)) set.insert(.arm_crc);
-            // LLVM's `aes` holds both AES and PMULL (FEAT_AES and FEAT_PMULL).
-            if (cpu.has(.aarch64, .aes)) set.insert(.arm_pmull);
-            if (cpu.has(.aarch64, .aes)) set.insert(.arm_aes);
-            // LLVM's `sha2` holds both SHA-1 and SHA-256 (FEAT_SHA1 and FEAT_SHA256).
-            if (cpu.has(.aarch64, .sha2)) set.insert(.arm_sha1);
-            if (cpu.has(.aarch64, .sha2)) set.insert(.arm_sha2);
-            if (cpu.has(.aarch64, .sha3)) set.insert(.arm_sha3);
-            if (cpu.has(.aarch64, .dotprod)) set.insert(.arm_dotprod);
+        .aarch64 => for (table.arm) |row| {
+            if (cpu.features.isSuperSetOf(std.Target.aarch64.featureSet(row.target))) set.insert(row.feature);
         },
-        .x86_64 => {
-            if (cpu.has(.x86, .ssse3)) set.insert(.x86_ssse3);
-            if (cpu.has(.x86, .sse4_2)) set.insert(.x86_sse42);
-            if (cpu.has(.x86, .pclmul) and cpu.has(.x86, .sse4_1)) set.insert(.x86_pclmul);
-            if (cpu.has(.x86, .aes)) set.insert(.x86_aes);
-            if (cpu.has(.x86, .avx2)) set.insert(.x86_avx2);
-            if (cpu.has(.x86, .avx2) and cpu.has(.x86, .vpclmulqdq)) set.insert(.x86_vpclmul);
-            if (cpu.has(.x86, .bmi2) and cpu.has(.x86, .adx)) set.insert(.x86_bmi2_adx);
-            if (cpu.has(.x86, .sha)) set.insert(.x86_sha);
+        .x86_64 => for (table.x86) |row| {
+            if (cpu.features.isSuperSetOf(std.Target.x86.featureSet(row.target))) set.insert(row.feature);
+        },
+        .riscv64 => for (table.riscv) |row| {
+            if (cpu.features.isSuperSetOf(std.Target.riscv.featureSet(row.target))) set.insert(row.feature);
         },
         else => {},
     }
-    break :blk set;
+    break :blk set.differenceWith(on_request);
 };
 
-/// The detected set's mask, with bit 31 saying it has been detected.
-const Detection = enum(u32) { pending = 0, _ };
+/// The features a process must ask for: AMX's, where the system gives its tiles only so.
+const on_request: Set = blk: {
+    @setEvalBranchQuota(1_000_000);
+    break :blk if (builtin.target.cpu.arch == .x86_64 and system.tiles_on_request) table.dependents(.initOne(.x86_amx_tile)) else .empty;
+};
+
+/// The features that can be found at run time on this target, and a kernel that needs one entered
+/// from code built without it: those the system can answer for, and for all they need.
+const detectable: Set = blk: {
+    @setEvalBranchQuota(1_000_000);
+    var set: Set = .empty;
+    const os = builtin.target.os.tag;
+    switch (builtin.target.cpu.arch) {
+        .aarch64 => for (table.arm) |row| {
+            if (if (os.isDarwin()) row.darwin != null else if (os == .windows) row.windows.len != 0 else system.has_hwcap) set.insert(row.feature);
+        },
+        .x86_64 => {
+            for (table.x86) |row| set.insert(row.feature);
+            // A 256-bit kernel keeps 32-byte vectors on its stack, which
+            // the x86-64 ABI aligns only to 16 bytes. LLVM realigns the
+            // frame of a function that needs more; Zig's own x86-64
+            // backend (Debug's default on Linux) does not, and assumes
+            // its caller left the stack as aligned as the kernel needs,
+            // which code built for the baseline does not: an aligned
+            // store then faults. Under that backend these kernels run
+            // only where the target guarantees the feature, so every caller is
+            // built with it too.
+            if (builtin.zig_backend != .stage2_llvm) set = set.differenceWith(table.dependents(.initOne(.x86_avx)));
+        },
+        .riscv64 => if (os == .linux) {
+            for (table.riscv) |row| set.insert(row.feature);
+        },
+        else => {},
+    }
+    break :blk table.settle(set.unionWith(guaranteed)).differenceWith(guaranteed);
+};
+
+/// The detected features, one bit each, with the highest saying that they have been detected. Only
+/// an architecture with features listed has a word to keep, and each of those has 64-bit atomics.
+const Word = if (asked.len == 0) u32 else u64;
+const Detection = enum(Word) { pending = 0, _ };
 var detected: aegis.Atomic(Detection) = .init(.pending);
-const done: u32 = 1 << 31;
+const done: Word = 1 << (@bitSizeOf(Word) - 1);
+
+/// The features a run-time question answers here, each by its bit's place in the word.
+const asked: []const Feature = blk: {
+    @setEvalBranchQuota(1_000_000);
+    var list: [table.count]Feature = undefined;
+    var len: usize = 0;
+    for (std.enums.values(Feature)) |f| {
+        if (!detectable.contains(f)) continue;
+        list[len] = f;
+        len += 1;
+    }
+    if (len >= 64) @compileError("more features than the word has bits for");
+    const final = list[0..len].*;
+    break :blk &final;
+};
 
 /// How the answer for a feature is come by on this target.
-const Answer = enum { guaranteed, detected, absent };
+const Answer = union(enum) {
+    guaranteed,
+    /// By this bit of the word.
+    detected: Word,
+    /// By this bit of the word, and only once the process was given AMX's tiles.
+    on_request: Word,
+    absent,
+};
 
 /// Each feature's, by its number: settled once, so that asking costs a caller's
 /// comptime evaluation nothing but the call.
-const answers: [std.enums.values(Feature).len]Answer = blk: {
-    var all: [std.enums.values(Feature).len]Answer = undefined;
+const answers: [table.count]Answer = blk: {
+    @setEvalBranchQuota(1_000_000);
+    var all: [table.count]Answer = @splat(.absent);
     for (std.enums.values(Feature)) |f| {
-        all[@backingInt(f)] = if (guaranteed.contains(f)) .guaranteed else if (detectable(f)) .detected else .absent;
+        if (guaranteed.contains(f)) all[@backingInt(f)] = .guaranteed;
+    }
+    for (asked, 0..) |f, at| {
+        const bit = @as(Word, 1) << at;
+        all[@backingInt(f)] = if (on_request.contains(f)) .{ .on_request = bit } else .{ .detected = bit };
     }
     break :blk all;
 };
@@ -116,7 +144,8 @@ pub inline fn has(comptime feature: Feature) bool {
     return switch (comptime answers[@backingInt(feature)]) {
         .guaranteed => true,
         .absent => false,
-        .detected => features().contains(feature),
+        .detected => |bit| current() & bit != 0,
+        .on_request => |bit| current() & bit != 0 and tilesAllowed(),
     };
 }
 
@@ -130,172 +159,125 @@ pub inline fn available(comptime feature: Feature) bool {
 
 /// Every feature this CPU has that its kernels can use.
 pub fn features() Set {
-    var word: u32 = @backingInt(detected.load(.monotonic));
-    if (word & done == 0) {
-        word = @as(u32, detect().bits.mask) | done;
-        detected.store(@fromBackingInt(@intCast(word)), .monotonic);
+    if (comptime asked.len == 0) return guaranteed;
+    const found = guaranteed.unionWith(setOf(current()));
+    if (comptime on_request.eql(.empty)) return found;
+    return if (found.contains(.x86_amx_tile) and !tilesAllowed()) found.differenceWith(on_request) else found;
+}
+
+/// The word of the detected features, detecting them where nobody has.
+inline fn current() Word {
+    const word = @backingInt(detected.load(.monotonic));
+    return if (word & done != 0) word else first();
+}
+
+/// Detects the features and keeps them, unless another thread has.
+fn first() Word {
+    @branchHint(.cold);
+    const word = wordOf(detect()) | done;
+    const kept = detected.cmpxchgStrong(.pending, @fromBackingInt(word), .monotonic, .monotonic) orelse return word;
+    return @backingInt(kept);
+}
+
+/// The bits of those of `set` that are asked for at run time.
+fn wordOf(set: Set) Word {
+    var word: Word = 0;
+    for (asked, 0..) |f, at| {
+        if (set.contains(f)) word |= @as(Word, 1) << @intCast(at); // safe: `asked` has fewer than the word has bits
     }
+    return word;
+}
+
+fn setOf(word: Word) Set {
     var set: Set = .empty;
-    // safe: the mask's bits are the set's, below the done bit
-    set.bits.mask = @truncate(word);
+    for (asked, 0..) |f, at| {
+        if ((word >> @intCast(at)) & 1 != 0) set.insert(f); // safe: `asked` has fewer than the word has bits
+    }
     return set;
 }
 
-/// Whether `feature` can be found at run time on this target, and a kernel
-/// that needs it entered from code built without it.
-fn detectable(feature: Feature) bool {
-    return switch (builtin.target.cpu.arch) {
-        .aarch64 => switch (feature) {
-            .arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod => switch (builtin.target.os.tag) {
-                .macos, .ios, .tvos, .watchos, .visionos, .linux, .windows => true,
-                else => false,
-            },
-            else => false,
-        },
-        .x86_64 => switch (feature) {
-            .x86_ssse3, .x86_sse42, .x86_pclmul, .x86_aes, .x86_bmi2_adx, .x86_sha => true,
-            // A 256-bit kernel keeps 32-byte vectors on its stack, which
-            // the x86-64 ABI aligns only to 16 bytes. LLVM realigns the
-            // frame of a function that needs more; Zig's own x86-64
-            // backend (Debug's default on Linux) does not, and assumes
-            // its caller left the stack as aligned as the kernel needs,
-            // which code built for the baseline does not: an aligned
-            // store then faults. Under that backend these kernels run
-            // only where the target guarantees AVX2, so every caller is
-            // built with it too.
-            .x86_avx2, .x86_vpclmul => builtin.zig_backend == .stage2_llvm,
-            else => false,
-        },
-        else => false,
-    };
-}
-
+/// Every feature the processor and the operating system say.
 fn detect() Set {
-    var set = guaranteed;
-    switch (builtin.target.cpu.arch) {
-        .aarch64 => detectArm(&set),
-        .x86_64 => detectX86(&set),
-        else => {},
-    }
-    // A feature the kernels cannot use beyond the target's guarantees is
-    // not reported.
-    inline for (comptime std.enums.values(Feature)) |f| {
-        if (comptime !guaranteed.contains(f) and !detectable(f)) set.remove(f);
-    }
-    return set;
-}
-
-fn detectArm(set: *Set) void {
-    switch (builtin.target.os.tag) {
-        .macos, .ios, .tvos, .watchos, .visionos => {
-            const names = [_]struct { [:0]const u8, Feature }{
-                .{ "hw.optional.armv8_crc32", .arm_crc },
-                .{ "hw.optional.arm.FEAT_PMULL", .arm_pmull },
-                .{ "hw.optional.arm.FEAT_AES", .arm_aes },
-                .{ "hw.optional.arm.FEAT_SHA1", .arm_sha1 },
-                .{ "hw.optional.arm.FEAT_SHA256", .arm_sha2 },
-                .{ "hw.optional.arm.FEAT_SHA3", .arm_sha3 },
-                .{ "hw.optional.arm.FEAT_DotProd", .arm_dotprod },
-            };
-            for (names) |n| if (system.sysctlFlag(n[0])) set.insert(n[1]);
-        },
-        .linux => set.setUnion(decodeHwcap(system.hwcap())),
-        .windows => {
-            if (system.processorFeature(.ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE)) set.insert(.arm_crc);
-            // One flag for the cryptographic extension: AES, PMULL, SHA-1 and SHA-256.
-            if (system.processorFeature(.ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE)) {
-                set.insert(.arm_pmull);
-                set.insert(.arm_aes);
-                set.insert(.arm_sha1);
-                set.insert(.arm_sha2);
-            }
-            if (system.processorFeature(.ARM_SHA3_INSTRUCTIONS_AVAILABLE)) set.insert(.arm_sha3);
-            if (system.processorFeature(.ARM_V82_DP_INSTRUCTIONS_AVAILABLE)) set.insert(.arm_dotprod);
-        },
-        else => {},
-    }
-}
-
-fn detectX86(set: *Set) void {
-    if (builtin.target.cpu.arch != .x86_64) return;
-    const max_leaf = system.cpuid(0, 0)[0];
-    const leaf1 = system.cpuid(1, 0);
-    const leaf7 = if (max_leaf >= 7) system.cpuid(7, 0) else [4]u32{ 0, 0, 0, 0 };
-    // XGETBV is an invalid instruction where the operating system has not
-    // enabled it (OSXSAVE clear).
-    const xcr0 = if (leaf1[2] & (1 << 27) != 0) system.xgetbv() else 0;
-    set.setUnion(decodeX86(.{ .max_leaf = max_leaf, .leaf1_ecx = leaf1[2], .leaf7_ebx = leaf7[1], .leaf7_ecx = leaf7[2], .xcr0 = xcr0 }));
-}
-
-/// What CPUID and XGETBV said: the words x86-64 detection reads.
-const X86Words = struct {
-    /// CPUID leaf 0's EAX: the highest leaf there is.
-    max_leaf: u32,
-    leaf1_ecx: u32,
-    /// Leaf 7's words, read only where `max_leaf` reaches it.
-    leaf7_ebx: u32,
-    leaf7_ecx: u32,
-    /// XCR0's low word, read only where OSXSAVE is set.
-    xcr0: u32,
-};
-
-/// The features CPUID's words say, on any target: detection on x86-64
-/// reads the registers and decodes them here, so the decoding is tested
-/// everywhere, on any words.
-fn decodeX86(w: X86Words) Set {
-    var set: Set = .empty;
-    const sse41 = w.leaf1_ecx & (1 << 19) != 0;
-    const pclmul = w.leaf1_ecx & (1 << 1) != 0;
-    if (w.leaf1_ecx & (1 << 9) != 0) set.insert(.x86_ssse3);
-    if (w.leaf1_ecx & (1 << 20) != 0) set.insert(.x86_sse42);
-    if (sse41 and pclmul) set.insert(.x86_pclmul);
-    if (w.leaf1_ecx & (1 << 25) != 0) set.insert(.x86_aes);
-    if (w.max_leaf < 7) return set;
-    // Scalar and 128-bit: no operating system state beyond SSE's.
-    if (w.leaf7_ebx & (1 << 8) != 0 and w.leaf7_ebx & (1 << 19) != 0) set.insert(.x86_bmi2_adx);
-    if (w.leaf7_ebx & (1 << 29) != 0) set.insert(.x86_sha);
-    // AVX state saved by the operating system: OSXSAVE, then XCR0's SSE
-    // and AVX bits.
-    const osxsave = w.leaf1_ecx & (1 << 27) != 0;
-    if (!osxsave or w.xcr0 & 0b110 != 0b110) return set;
-    const avx2 = w.leaf7_ebx & (1 << 5) != 0;
-    if (avx2) set.insert(.x86_avx2);
-    if (avx2 and pclmul and w.leaf7_ecx & (1 << 10) != 0) set.insert(.x86_vpclmul);
-    return set;
-}
-
-/// The features Linux's `AT_HWCAP` says on AArch64 (asm/hwcap.h for
-/// arm64), on any target.
-fn decodeHwcap(hwcap: usize) Set {
-    const bits = [_]struct { u6, Feature }{
-        .{ 7, .arm_crc }, .{ 4, .arm_pmull }, .{ 3, .arm_aes }, .{ 5, .arm_sha1 }, .{ 6, .arm_sha2 }, .{ 17, .arm_sha3 }, .{ 20, .arm_dotprod },
+    const found: Set = switch (builtin.target.cpu.arch) {
+        .aarch64 => if (comptime builtin.target.os.tag.isDarwin())
+            decode.darwin(system)
+        else if (comptime builtin.target.os.tag == .windows)
+            decode.windows(system)
+        else if (comptime system.has_hwcap) decode.hwcap(system.hwcap(), system.hwcap2()) else .empty,
+        .x86_64 => decode.x86(.read(system)),
+        .riscv64 => if (comptime builtin.target.os.tag == .linux) decode.riscv(riscvWords()) else .empty,
+        else => .empty,
     };
-    var set: Set = .empty;
-    for (bits) |b| if (@as(u64, hwcap) & (@as(u64, 1) << b[0]) != 0) set.insert(b[1]);
-    return set;
+    return table.settle(found.unionWith(guaranteed));
+}
+
+fn riscvWords() decode.RiscvWords {
+    // RISCV_HWPROBE_KEY_BASE_BEHAVIOR, whose bit 0 says the base the extensions stand on (IMA),
+    // and RISCV_HWPROBE_KEY_IMA_EXT_0 (asm/hwprobe.h).
+    const values = system.hwprobe(2, .{ 3, 4 });
+    const base = values[0] orelse 0;
+    return .{ .ima_ext_0 = if (base & 1 != 0) values[1] orelse 0 else 0, .hwcap = system.hwcap() };
+}
+
+/// Whether the process has AMX's tiles, asked of the system once.
+const Tiles = enum(u8) { unasked, refused, allowed };
+var tiles: aegis.Atomic(Tiles) = .init(.unasked);
+
+fn tilesAllowed() bool {
+    switch (tiles.load(.monotonic)) {
+        .unasked => {},
+        .refused => return false,
+        .allowed => return true,
+    }
+    const answer: Tiles = if (system.tilesAllowed()) .allowed else .refused;
+    // `allowTiles` may have been given them meanwhile.
+    return (tiles.cmpxchgStrong(.unasked, answer, .monotonic, .monotonic) orelse answer) == .allowed;
+}
+
+/// Asks the system for AMX's tiles for the whole process, and returns whether it has them:
+/// `has(.x86_amx_tile)` from here on. Linux and Windows give them only to a process that asks,
+/// since every thread's saved state and every signal's frame grow by 8 KiB with them, so `has`
+/// says no to AMX until this was called: once, at the program's start, before its threads. False
+/// where the CPU has no AMX and where the system refuses. On a system
+/// that wants no asking it is `has(.x86_amx_tile)`.
+pub fn allowTiles() bool {
+    if (comptime on_request.contains(.x86_amx_tile) and available(.x86_amx_tile)) {
+        const bit = comptime answers[@backingInt(Feature.x86_amx_tile)].on_request;
+        if (current() & bit == 0) return false;
+        if (system.allowTiles()) tiles.store(.allowed, .monotonic);
+    }
+    return has(.x86_amx_tile);
 }
 
 test "the detected features include the guaranteed ones, and asking twice gives the same set" {
-    const first = features();
-    try std.testing.expect(first.supersetOf(guaranteed));
-    try std.testing.expectEqual(first.bits.mask, features().bits.mask);
-    inline for (comptime std.enums.values(Feature)) |f| try std.testing.expectEqual(first.contains(f), has(f));
+    @setEvalBranchQuota(100_000);
+    const found = features();
+    try std.testing.expect(found.supersetOf(guaranteed));
+    try std.testing.expect(found.eql(features()));
+    inline for (comptime std.enums.values(Feature)) |f| try std.testing.expectEqual(found.contains(f), has(f));
 }
 
-test "a feature is had only where it is available, and the guaranteed ones always" {
+test "a feature is had only where it is available, with all it needs, and the guaranteed ones always" {
+    @setEvalBranchQuota(100_000);
     const set = features();
     inline for (comptime std.enums.values(Feature)) |f| {
         if (comptime guaranteed.contains(f)) {
-            try std.testing.expect(available(f) and has(f));
+            try std.testing.expect(available(f));
+            try std.testing.expect(has(f));
         }
-        if (comptime !available(f)) try std.testing.expect(!has(f) and !set.contains(f));
+        if (comptime !available(f)) {
+            try std.testing.expect(!has(f));
+            try std.testing.expect(!set.contains(f));
+        }
+        for (table.needs(f)) |need| try std.testing.expect(!set.contains(f) or set.contains(need));
         // Each feature belongs to one architecture: on any other it is never available.
-        const arm = comptime std.mem.startsWith(u8, @tagName(f), "arm_");
-        if (comptime (arm and builtin.target.cpu.arch != .aarch64) or (!arm and builtin.target.cpu.arch != .x86_64)) try std.testing.expect(!available(f));
+        const own: std.Target.Cpu.Arch = comptime if (std.mem.startsWith(u8, @tagName(f), "arm_")) .aarch64 else if (std.mem.startsWith(u8, @tagName(f), "x86_")) .x86_64 else .riscv64;
+        if (comptime builtin.target.cpu.arch != own) try std.testing.expect(!available(f));
     }
 }
 
 test "what the target settles is comptime-known to the caller: a kernel for a feature it cannot have is never analysed, nor what stands in for one it guarantees" {
+    @setEvalBranchQuota(100_000);
     // A branch the compiler analyses is a compile error here.
     inline for (comptime std.enums.values(Feature)) |f| {
         if (!available(f)) {
@@ -312,20 +294,16 @@ test "what the target settles is comptime-known to the caller: a kernel for a fe
 }
 
 test "on this machine, what the operating system reports agrees with the features" {
-    // Apple silicon has every AArch64 feature listed; Darwin's sysctl says so.
+    // Every Apple silicon has these; Darwin's sysctl says so.
     if (builtin.target.cpu.arch == .aarch64 and builtin.target.os.tag == .macos) {
-        inline for (.{ Feature.arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod }) |f| try std.testing.expect(has(f));
+        inline for (.{ Feature.arm_crc, .arm_pmull, .arm_aes, .arm_sha1, .arm_sha2, .arm_sha3, .arm_dotprod, .arm_sha512, .arm_lse, .arm_lse2, .arm_rcpc, .arm_rdm, .arm_fp16, .arm_fhm, .arm_fcma, .arm_jscvt, .arm_flagm, .arm_dit }) |f| try std.testing.expect(has(f));
     }
 }
 
-test "on Linux for AArch64, the features are at least those the AT_HWCAP word says" {
+test "on Linux for AArch64, the features are at least those the AT_HWCAP words say" {
     if (builtin.target.os.tag == .linux and builtin.target.cpu.arch == .aarch64) {
-        try std.testing.expect(features().supersetOf(decodeHwcap(system.hwcap())));
+        try std.testing.expect(features().supersetOf(decode.hwcap(system.hwcap(), system.hwcap2())));
     }
-}
-
-test {
-    _ = @import("hwcap_test.zig");
 }
 
 test "on Windows, a processor feature is had where the system's own function reports it, whatever its number" {
@@ -342,87 +320,17 @@ test "on Windows, a processor feature is had where the system's own function rep
     }
 }
 
-/// The README's table for x86-64, as words: a feature is had exactly where
-/// every bit it names is set (leaf 7's only where the leaf exists), and an
-/// AVX one only with OSXSAVE and XCR0's SSE and AVX bits.
-const x86_table = [_]struct { feature: Feature, leaf1_ecx: u32 = 0, leaf7_ebx: u32 = 0, leaf7_ecx: u32 = 0, avx: bool = false }{
-    .{ .feature = .x86_ssse3, .leaf1_ecx = 1 << 9 },
-    .{ .feature = .x86_sse42, .leaf1_ecx = 1 << 20 },
-    .{ .feature = .x86_pclmul, .leaf1_ecx = (1 << 1) | (1 << 19) },
-    .{ .feature = .x86_aes, .leaf1_ecx = 1 << 25 },
-    .{ .feature = .x86_avx2, .leaf7_ebx = 1 << 5, .avx = true },
-    .{ .feature = .x86_vpclmul, .leaf1_ecx = 1 << 1, .leaf7_ebx = 1 << 5, .leaf7_ecx = 1 << 10, .avx = true },
-    .{ .feature = .x86_bmi2_adx, .leaf7_ebx = (1 << 8) | (1 << 19) },
-    .{ .feature = .x86_sha, .leaf7_ebx = 1 << 29 },
-};
-
-/// The README's table for Linux on AArch64: one `AT_HWCAP` bit each.
-const hwcap_table = [_]struct { Feature, u5 }{
-    .{ .arm_crc, 7 }, .{ .arm_pmull, 4 }, .{ .arm_aes, 3 }, .{ .arm_sha1, 5 }, .{ .arm_sha2, 6 }, .{ .arm_sha3, 17 }, .{ .arm_dotprod, 20 },
-};
-
-fn x86Agrees(w: X86Words) !void {
-    const set = decodeX86(w);
-    const avx = w.leaf1_ecx & (1 << 27) != 0 and w.xcr0 & 0b110 == 0b110;
-    var named: Set = .empty;
-    for (x86_table) |row| {
-        named.insert(row.feature);
-        const leaf7 = row.leaf7_ebx | row.leaf7_ecx != 0;
-        const want = w.leaf1_ecx & row.leaf1_ecx == row.leaf1_ecx and
-            (!leaf7 or (w.max_leaf >= 7 and w.leaf7_ebx & row.leaf7_ebx == row.leaf7_ebx and w.leaf7_ecx & row.leaf7_ecx == row.leaf7_ecx)) and
-            (!row.avx or avx);
-        try std.testing.expectEqual(want, set.contains(row.feature));
-    }
-    // Nothing the table does not name: no AArch64 feature from x86 words.
-    try std.testing.expect(named.supersetOf(set));
+test "AMX is had only once the process was given its tiles, and only where the processor has them" {
+    if (comptime on_request.eql(.empty)) return error.SkipZigTest;
+    const allowed = allowTiles();
+    try std.testing.expectEqual(allowed, has(.x86_amx_tile));
+    try std.testing.expectEqual(allowed, features().contains(.x86_amx_tile));
+    // The processor may have them and the system refuse; never the other way.
+    try std.testing.expect(!allowed or decode.x86(.read(system)).contains(.x86_amx_tile));
+    try std.testing.expectEqual(allowed, allowTiles());
 }
 
-fn hwcapAgrees(hwcap: u64) !void {
-    const set = decodeHwcap(@truncate(hwcap));
-    var named: Set = .empty;
-    for (hwcap_table) |row| {
-        named.insert(row[0]);
-        try std.testing.expectEqual(@as(usize, @truncate(hwcap)) & (@as(usize, 1) << row[1]) != 0, set.contains(row[0]));
-    }
-    try std.testing.expect(named.supersetOf(set));
-}
-
-test "an AVX2 part has its 256-bit features only where the operating system saves YMM state" {
-    // Words such a CPU gives, and the same with XCR0's AVX bit clear.
-    const saved: X86Words = .{ .max_leaf = 0xd, .leaf1_ecx = 0x7ffafbff, .leaf7_ebx = 0x029c67af, .leaf7_ecx = 0x00000400, .xcr0 = 0x7 };
-    try std.testing.expect(decodeX86(saved).contains(.x86_avx2) and decodeX86(saved).contains(.x86_vpclmul));
-    var unsaved = saved;
-    unsaved.xcr0 = 0x3;
-    try std.testing.expect(!decodeX86(unsaved).contains(.x86_avx2) and !decodeX86(unsaved).contains(.x86_vpclmul));
-    try std.testing.expect(decodeX86(unsaved).contains(.x86_ssse3));
-}
-
-/// Every feature of both tables by name: each is had by some case of the property below.
-const every_row: [x86_table.len + hwcap_table.len][]const u8 = blk: {
-    var names: [x86_table.len + hwcap_table.len][]const u8 = undefined;
-    for (x86_table, names[0..x86_table.len]) |row, *name| name.* = @tagName(row.feature);
-    for (hwcap_table, names[x86_table.len..]) |row, *name| name.* = @tagName(row[0]);
-    break :blk names;
-};
-
-test "fuzz: CPUID's and AT_HWCAP's words decode as the README's table says, on any words" {
-    const shakedown = @import("shakedown");
-    const Property = struct {
-        fn decodesAsTheTable(_: void, case: *shakedown.Case) !void {
-            const s = case.source;
-            const words: X86Words = .{
-                .max_leaf = shakedown.gen.int(s, u32),
-                .leaf1_ecx = shakedown.gen.int(s, u32),
-                .leaf7_ebx = shakedown.gen.int(s, u32),
-                .leaf7_ecx = shakedown.gen.int(s, u32),
-                .xcr0 = shakedown.gen.int(s, u32),
-            };
-            const hwcap = shakedown.gen.int(s, u64);
-            try x86Agrees(words);
-            try hwcapAgrees(hwcap);
-            var had = decodeX86(words).unionWith(decodeHwcap(@truncate(hwcap))).iterator();
-            while (had.next()) |feature| case.reached(@tagName(feature));
-        }
-    };
-    try shakedown.check(std.testing.allocator, {}, Property.decodesAsTheTable, .{ .cases = 5000, .seed = 0x1ad4, .reach = &every_row });
+test {
+    _ = @import("decode_test.zig");
+    _ = @import("hwcap_test.zig");
 }

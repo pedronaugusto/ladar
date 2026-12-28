@@ -6,7 +6,7 @@
       "rules": [
         "P007"
       ],
-      "reason": "the questions ladar asks the processor and the operating system, one call each: CPUID and XGETBV, Darwin's sysctl, Linux's auxiliary vector, Windows' processor features"
+      "reason": "the questions ladar asks the processor and the operating system, one call each: CPUID and XGETBV, Darwin's sysctl, the auxiliary vector of Linux and the BSDs, Linux's riscv_hwprobe and arch_prctl, Windows' processor and state features"
     }
   ]
 }
