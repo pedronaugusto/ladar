@@ -19,6 +19,20 @@
       "imports": [
         "ladar"
       ]
+    },
+    "zig build docs -- turn-off": {
+      "source": "examples/usage.zig",
+      "region": "turn-off",
+      "imports": [
+        "ladar"
+      ]
+    },
+    "zig build docs -- processor": {
+      "source": "examples/usage.zig",
+      "region": "processor",
+      "imports": [
+        "ladar"
+      ]
     }
   },
   "shipped": {
