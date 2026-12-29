@@ -8,8 +8,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Breaking
 
-- `ladar.Feature` has 114 new members and is an `enum(u8)`, where it was an `enum(u5)`.
-- `ladar.Set` holds a bit for each of them, in an array of words where it was one integer.
+- `ladar.Feature` has 114 new members and is an `enum(u8)`, where it was an `enum(u5)`; its members' numbers changed.
+- `ladar.Set`, the type of `ladar.guaranteed` and of what `ladar.features` returns, holds a bit for each of them, in an
+  array of words where it was one integer.
 
 ### Added
 

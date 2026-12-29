@@ -1,16 +1,17 @@
 //! The instruction-set extensions kernels beyond the target's baseline use,
-//! as this CPU has them: a closed list per architecture. A feature the target guarantees is
-//! known at compile time and costs nothing (`has` is comptime-true, no check
-//! runs); any other is detected on first use and kept: one atomic cell,
-//! written by whichever thread asks first (every writer writes the same
-//! value). A feature neither guaranteed nor detectable on the target is
-//! comptime-false, so a kernel that needs it is never referenced.
+//! as this CPU has them: a closed list per architecture. A feature the target
+//! guarantees is known at compile time and costs nothing (`has` is
+//! comptime-true, no check runs); any other is detected on first use and kept:
+//! one atomic cell, written by the first thread to have detected them. A
+//! feature neither guaranteed nor detectable on the target is comptime-false,
+//! so a kernel that needs it is never referenced.
 //!
-//! Detection: CPUID and XGETBV on x86-64 (every OS); on AArch64 `sysctlbyname` on
-//! Darwin, the auxiliary vector on Linux, FreeBSD and OpenBSD, `IsProcessorFeaturePresent` on
-//! Windows; on RISC-V Linux's riscv_hwprobe. Elsewhere only what the target guarantees is used.
-//! A feature is had only where the operating system keeps the registers it uses, and what it
-//! needs is had too.
+//! Detection: CPUID and XGETBV on x86-64 (every OS); on AArch64 `sysctlbyname`
+//! on Darwin, the auxiliary vector on Linux, FreeBSD and OpenBSD (there through
+//! libc), `IsProcessorFeaturePresent` on Windows; on RISC-V Linux's
+//! riscv_hwprobe. Elsewhere only what the target guarantees is used. A feature
+//! is had only where the operating system keeps the registers it uses, and what
+//! it needs is had too.
 //!
 //! `turnOff` takes features away again, for a test of the kernel that stands in or for a program
 //! that must do without one. `processor` and `caches` say which processor this is and what caches

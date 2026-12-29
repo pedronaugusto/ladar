@@ -2,8 +2,8 @@
 
 ladar answers one question: which instruction-set extensions does the CPU running this program have, for kernels
 that need more than the target's baseline. Its runtime closure is ladar → aegis → std. It holds no kernels and
-exports no build helper; it does no I/O beyond the operating system's own queries, and
-Linux's files of the caches, through the caller's `Io`.
+exports no build helper; it does no I/O beyond the operating system's own queries and
+Linux's files on the caches, which it reads through the caller's `Io`.
 
 This describes the implementation in this repository. Change it with the code when a feature, a detection or a
 rule changes.
