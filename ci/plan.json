@@ -49,12 +49,12 @@
         {
           "name": "source checks",
           "os": "ubuntu-latest",
-          "work": "fe941244b040c348495f3392622b25851c75bb8013b07cdb3ff1f9d8c732b854"
+          "work": "d595b1de9b6cfa615786f4351979d8ac54c73ed90dd408bdb8606a998da41c15"
         },
         {
           "name": "documented snippets",
           "os": "ubuntu-latest",
-          "work": "7ea8eea20cb0066066cd6312712ebd29453533008b0ff79e88724c28f46ab42e"
+          "work": "92bea5a41b11b4414f704dba76d9df62bf7b58b4c61a5c3dfd74b69f7ac44f7a"
         },
         {
           "name": "test (ubuntu-latest, Debug)",
@@ -74,7 +74,7 @@
         {
           "name": "Cross compile",
           "os": "ubuntu-latest",
-          "work": "984468fc2b8a5128bd27ae00c5126f118a475fd3b560b56b0253f4630c0163f1"
+          "work": "6a8676e7e67077fbd88305c155ee4d3dac37d61e243816f9327b343d131383fd"
         },
         {
           "name": "Linux release legs (ReleaseSafe, hardened)",
