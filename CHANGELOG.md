@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Breaking
 
 - `ladar.Feature` has 114 new members and is an `enum(u8)`, where it was an `enum(u5)`; its members' numbers changed.
@@ -36,6 +38,7 @@ follow [Semantic Versioning](https://semver.org/).
   PMULL the AES one, FEAT_SHA3 the SHA-256 one.
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Every name a module exports has a doc comment.
+- Pins aegis 0.7.0.
 
 ## [0.1.3] - 2026-12-25
 
