@@ -3,7 +3,6 @@
 //! manuals; `system.zig` asks for the words.
 const std = @import("std");
 const table = @import("table.zig");
-const Feature = table.Feature;
 const Set = table.Set;
 
 /// What CPUID and XGETBV said: the words x86-64 detection reads. A leaf the processor does not

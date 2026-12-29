@@ -12,7 +12,7 @@ const std = @import("std");
 const X86 = std.Target.x86.Feature;
 const Aarch64 = std.Target.aarch64.Feature;
 const Riscv = std.Target.riscv.Feature;
-const PF = std.os.windows.PF;
+const WindowsFeature = std.os.windows.PF;
 
 /// One extension, or a group the kernels need together. NEON (AArch64) and SSE2 (x86-64) are
 /// their architectures' baselines and are not listed.
@@ -388,7 +388,7 @@ pub const ArmRow = struct {
     hwcap: u64 = 0,
     hwcap2: u64 = 0,
     darwin: ?[:0]const u8 = null,
-    windows: []const PF = &.{},
+    windows: []const WindowsFeature = &.{},
     needs: []const Feature = &.{},
 };
 

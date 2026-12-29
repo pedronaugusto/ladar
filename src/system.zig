@@ -207,7 +207,6 @@ pub fn logicalRecords(buffer: []LogicalRecord) []const LogicalRecord {
 /// The file `path` that Linux's sysfs keeps of a cache, read into `buffer`; null where it cannot
 /// be read, as a virtual machine's often cannot.
 pub fn cacheFile(io: std.Io, path: []const u8, buffer: []u8) std.Io.Cancelable!?[]const u8 {
-    // glint-ignore: Z026 -- whatever keeps the file from being read, the answer is that it is not known
     return std.Io.Dir.cwd().readFile(io, path, buffer) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => return null,

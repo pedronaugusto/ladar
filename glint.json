@@ -8,6 +8,13 @@
         "P007"
       ],
       "reason": "the questions ladar asks the processor and the operating system, one call each: CPUID and XGETBV, Darwin's sysctl, the auxiliary vector of Linux and the BSDs, Linux's riscv_hwprobe, arch_prctl and files of the caches, Windows' processor features, state features, registry and processor records"
+    },
+    {
+      "file": "src/table.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "the table names Windows' processor features by std's enum of their numbers and calls nothing"
     }
   ]
 }

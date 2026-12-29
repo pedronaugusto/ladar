@@ -344,7 +344,6 @@ fn linuxCache(io: std.Io, comptime folder: []const u8) std.Io.Cancelable!?Cache 
 /// The number a sysfs file holds, a line of decimal digits.
 pub fn number(text: ?[]const u8) ?u32 {
     const line = std.mem.trimEnd(u8, text orelse return null, "\n");
-    // glint-ignore: Z026 -- a file that holds no number says nothing
     return std.fmt.parseUnsigned(u32, line, 10) catch null;
 }
 
