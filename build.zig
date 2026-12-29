@@ -52,6 +52,13 @@ pub fn dev(b: *std.Build, tools: type) void {
         test_step.dependOn(&b.addRunArtifact(with_libc).step);
         check.dependOn(&with_libc.step);
     }
+    // FreeBSD and OpenBSD tell a program on AArch64 its features through libc, so the build that
+    // asks is one that links it: compiled beside the other.
+    if (target.result.cpu.arch == .aarch64 and (target.result.os.tag == .freebsd or target.result.os.tag == .openbsd)) {
+        const module = testModule(b, p, target, optimize);
+        module.link_libc = true;
+        check.dependOn(&b.addTest(.{ .name = "ladar-asking-libc-tests", .filters = filters, .root_module = module }).step);
+    }
     // The README's examples, run as part of the tests.
     const example = b.addExecutable(.{
         .name = "usage",
