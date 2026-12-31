@@ -13,6 +13,17 @@ obtain the `ladar` module through `b.dependency` and add it to your module's imp
 [aegis](https://github.com/pedronaugusto/aegis) alone. See [the design](docs/design.md) for how each feature is
 detected and the rules for adding one.
 
+## Stability
+
+ladar is 0.x and tracks Zig 0.17.x. A breaking change comes only in a minor release (0.2 to 0.3), with a CHANGELOG
+entry saying what changed and what to write instead; a patch release never breaks.
+
+A feature, once listed, keeps its name and meaning, and the answer for it only grows: a new operating system that can
+detect it, or a target that guarantees it. It never becomes a yes the processor or the system did not give. Features are
+added, never removed or renamed, within a major version; an addition is a minor version, so code should not switch over
+`Feature` exhaustively. A feature a user needs that is not listed is added here, with its detection on each operating
+system (or the line saying where only the baseline gives it), never detected by the user itself.
+
 ## Usage
 
 Build each kernel as a module of its own with the feature enabled, and enter it where `has` says so:
@@ -80,6 +91,8 @@ const block = if (caches.data(1)) |first| first.size.raw() / 2 else 16 * 1024;
 std.debug.assert(block > 0);
 ```
 <!-- END GENERATED -->
+
+## API
 
 - `has(feature)`: whether this CPU has it. Comptime-true where the target guarantees it (no check runs),
   comptime-false where it can be neither guaranteed nor detected (the kernel is never referenced), else the detected
@@ -275,13 +288,14 @@ out of date with every new one, and the numbers are what a list would be looked 
 kinds of core, the answer is of the core that runs the call (x86-64, and MIDR_EL1), of processor 0 (sysfs, Windows) or
 of the fastest kind (Darwin).
 
-## Stability
+## Scope
 
-A feature, once listed, keeps its name and meaning, and the answer for it only grows: a new operating system that can
-detect it, or a target that guarantees it. It never becomes a yes the processor or the system did not give. Features are
-added, never removed or renamed, within a major version; an addition is a minor version, so code should not switch over
-`Feature` exhaustively. A feature a user needs that is not listed is added here, with its detection on each operating
-system (or the line saying where only the baseline gives it), never detected by the user itself.
+- It holds no kernels, and does not choose between two that both run here: it gives the numbers to choose by.
+- It has no list of processors' names, and derives no feature from a model: a feature is had when the processor and
+  the operating system say so.
+- It turns no feature on, but for AMX's tiles on request; nothing outside the program turns one off.
+- It measures nothing: no clock rate, no count of cores, no cost of an instruction.
+- 32-bit processors have no feature listed.
 
 ## Testing
 
@@ -293,10 +307,6 @@ twice, with libc linked and without it. `bay test --fuzz` searches the decoding 
 every night, and runs the tests under ThreadSanitizer for the detection cell.
 [shakedown](https://github.com/pedronaugusto/shakedown) is a dev dependency only, for the property.
 
-## Status
-
-ladar is 0.x and tracks Zig 0.17.x; the stability rule above says what a minor release may change.
-
-## License
+## Licence
 
 MIT.
