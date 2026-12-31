@@ -262,22 +262,17 @@ pub fn x86Caches(source: anytype) Caches {
         const partitions: u64 = @as(u64, @as(u10, @truncate(words[1] >> 12))) + 1; // safe: the field's ten bits
         const ways: u32 = @as(u32, @as(u10, @truncate(words[1] >> 22))) + 1; // safe: the field's ten bits
         const sets: u64 = @as(u64, words[2]) + 1;
-        // Only words no processor gives make more than 64 bits hold.
-        // glint-ignore: Z026 -- a size past 64 bits is no cache's, and leaves it unknown
-        const size = sized(line, partitions, ways, sets) catch continue;
+        // Only words no processor gives make more than 64 bits hold: no cache's.
+        const size = aegis.int.narrow(u64, @as(u128, line) * partitions * ways * sets) orelse continue;
         found.add(.{
             .level = @as(u3, @truncate(words[0] >> 5)), // safe: the field's three bits
             .kind = kind,
-            .size = size,
+            .size = .fromRaw(size),
             .line = .fromRaw(line),
             .ways = ways,
         });
     }
     return found;
-}
-
-fn sized(line: u64, partitions: u64, ways: u64, sets: u64) Bytes.MulError!Bytes {
-    return (try (try Bytes.fromRaw(line).mul(partitions)).mul(ways)).mul(sets);
 }
 
 /// The caches Darwin's sysctls give on Apple silicon, of `hw.perflevel0`, the fastest cores, asked
