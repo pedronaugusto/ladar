@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Developed on preflight 0.28.0.
+
 ## [0.2.0] - 2026-12-29
 
 ### Breaking
